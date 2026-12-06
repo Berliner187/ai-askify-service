@@ -1,0 +1,97 @@
+{% extends base_template %}
+{% block title %}{{ month_name }} {{ year }}{% endblock %}
+{% block content %}
+<div data-ctx data-plan="{{ plan_key }}"></div>
+<header class="head head--month">
+  <div class="monthnav">
+    <a class="iconbtn" href="{% url 'tracker:month' prev.0 prev.1 %}" data-soft aria-label="Предыдущий месяц"><svg><use href="#i-left"/></svg></a>
+    <div class="title">
+      <h1>{{ month_name }}</h1>
+      <span class="sub"><a href="{% url 'tracker:year' year %}" data-soft>{{ year }}</a>{% if is_current %} · сейчас, неделя {{ week }}{% endif %}</span>
+    </div>
+    <a class="iconbtn" href="{% url 'tracker:month' next.0 next.1 %}" data-soft aria-label="Следующий месяц"><svg><use href="#i-right"/></svg></a>
+  </div>
+  <form class="goal" method="post" action="{% url 'tracker:sprint_goal' year sprint.month %}" data-ajax data-silent>
+    <input name="goal" value="{{ sprint.goal }}" maxlength="140" placeholder="Фокус месяца одной фразой" autocomplete="off" aria-label="Фокус месяца" data-autosave>
+  </form>
+  <div class="head__tools">
+    {% if sprint.closed_at %}
+      <span class="pill">В архиве с {{ closed_on }}</span>
+      <button class="btn btn--ghost" type="button" data-post="{% url 'tracker:sprint_reopen' year sprint.month %}">Открыть снова</button>
+    {% elif can_close %}
+      <button class="btn btn--ghost" type="button" data-sheet-url="{% url 'tracker:close_sheet' year sprint.month %}">Закрыть месяц</button>
+    {% endif %}
+    <div class="viewswitch" role="tablist">
+      <a href="?v=board" data-soft class="{% if view == 'board' %}on{% endif %}">Доска</a>
+      <a href="?v=list" data-soft class="{% if view == 'list' %}on{% endif %}">Список</a>
+    </div>
+  </div>
+</header>
+
+<section class="ribbon" aria-label="Дни месяца" style="--n:{{ ribbon.cols }}">
+  <div class="ribbon__weeks">{% for w in ribbon.weeks %}<span class="{% if w.now %}now{% endif %}" style="grid-column:{{ w.start }} / span {{ w.span }}">{% if w.span >= 4 %}<span class="wk-l">Неделя </span>{% endif %}{{ w.n }}</span>{% endfor %}</div>
+  <div class="ribbon__bars">{% for d in ribbon.days %}<i class="{% if d.now %}now{% endif %}{% if d.wknd %} wknd{% endif %}" title="{{ d.day }}: закрыто {{ d.n }}{% if d.due %}, сроков {{ d.due }}{% endif %}">{% if d.n %}<u style="height:{{ d.h }}%"></u>{% endif %}{% if d.due %}<em></em>{% endif %}</i>{% endfor %}</div>
+  <div class="ribbon__nums">{% for d in ribbon.days %}<span class="{% if d.now %}now{% endif %}{% if d.mon %} mon{% endif %}">{{ d.day }}</span>{% endfor %}</div>
+</section>
+
+{% if not c.total and not c.next %}
+  <div class="emptystate">
+    <p class="emptystate__t">В этом месяце пусто</p>
+    <p class="muted">Добавь первую задачу — она попадёт сюда.</p>
+    <button class="btn" type="button" data-new-task data-sheet-url="{% url 'tracker:task_sheet_new' %}">Новая задача</button>
+  </div>
+{% elif view == 'board' %}
+  <nav class="segtabs" aria-label="Колонки">
+    <button type="button" data-col-tab="todo">План <b>{{ c.todo }}</b></button>
+    <button type="button" data-col-tab="doing">В работе <b>{{ c.doing }}{% if c.waiting %}+{{ c.waiting }}{% endif %}</b></button>
+    <button type="button" data-col-tab="done">Закрыто <b>{{ c.closed }}/{{ c.total }}</b></button>
+    <button type="button" data-col-tab="next">Дальше <b>{{ c.next }}</b></button>
+  </nav>
+  <div class="cols" data-cols>
+    <section class="col" data-col="todo">
+      <div class="col__head"><span class="col__label">Запланировано</span><b class="num col__num">{{ c.todo }}</b></div>
+      <div class="stack">{% include "tracker/partials/stack.html" with tasks=board.todo show_project=True mv="next" %}{% if not board.todo %}<p class="empty">Пусто</p>{% endif %}</div>
+    </section>
+    <section class="col" data-col="doing">
+      <div class="col__head{% if wip_over %} col__head--over{% endif %}">
+        <span class="col__label">В работе{% if wip_over %} <em>Перебор: сначала закрой что-нибудь</em>{% endif %}</span>
+        <b class="num col__num">{{ c.doing }}{% if wip %}<small>/{{ wip }}</small>{% endif %}</b>
+        {% if pips %}<span class="pips" aria-hidden="true">{% for p in pips %}<i class="{% if p.on %}on{% endif %}{% if p.over %} over{% endif %}"></i>{% endfor %}</span>{% endif %}
+      </div>
+      <div class="stack">{% include "tracker/partials/stack.html" with tasks=board.doing show_project=True mv="next" %}{% if not board.doing and not board.waiting %}<p class="empty">Ничего не начато</p>{% endif %}</div>
+      {% if board.waiting %}
+      <h3 class="subhead">Жду <b>{{ c.waiting }}</b></h3>
+      <div class="stack">{% include "tracker/partials/stack.html" with tasks=board.waiting show_project=True mv="next" %}</div>
+      {% endif %}
+    </section>
+    <section class="col" data-col="done">
+      <div class="col__head col__head--done">
+        <span class="col__label">Закрыто</span>
+        <b class="num col__num">{{ c.closed }}<small>/{{ c.total }}</small></b>
+        <span class="bar"><i style="width:{{ c.pct }}%"></i></span>
+      </div>
+      <div class="stack">{% include "tracker/partials/stack.html" with tasks=done_shown show_project=True %}{% if not board.done %}<p class="empty">Пока ничего</p>{% endif %}</div>
+      {% if done_more %}<a class="more" href="?v=list" data-soft>Ещё {{ done_more }} закрытых</a>{% endif %}
+    </section>
+    <section class="col" data-col="next">
+      <div class="col__head"><span class="col__label">На следующий месяц <em>{{ next_name }}</em></span><b class="num col__num">{{ c.next }}</b></div>
+      <div class="stack">{% include "tracker/partials/stack.html" with tasks=board.next show_project=True mv="back" %}{% if not board.next %}<p class="empty">Ничего не отложено</p>{% endif %}</div>
+    </section>
+  </div>
+{% else %}
+  {% if list_projects|length > 1 %}
+  <div class="chips" data-filter-bar>
+    <button type="button" class="chip on" data-filter="all">Все</button>
+    {% for p in list_projects %}<button type="button" class="chip c-{{ p.color }}" data-filter="{{ p.id }}"><i class="dot"></i>{{ p.name }}</button>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="listwrap">
+  {% for project, tasks in list_groups %}
+  <section class="group" data-project="{% if project %}{{ project.id }}{% else %}none{% endif %}">
+    <h2 class="lbl">{% if project %}{{ project.emoji }} {{ project.name }}{% else %}Без проекта{% endif %} <b>{{ tasks|length }}</b></h2>
+    <div class="stack">{% include "tracker/partials/stack.html" with tasks=tasks show_project=False %}</div>
+  </section>
+  {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

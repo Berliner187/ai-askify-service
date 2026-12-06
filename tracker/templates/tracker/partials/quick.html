@@ -1,0 +1,4 @@
+<form class="quick {{ cls }}" data-quick data-url="{% url 'tracker:quick_add' %}" autocomplete="off">
+  <input type="text" name="title" maxlength="140" placeholder="{{ placeholder|default:'Записать в бэклог' }}" aria-label="Быстрая запись в бэклог" enterkeyhint="send">
+  <button class="quick__go" type="submit" aria-label="Записать"><svg><use href="#i-fwd"/></svg></button>
+</form>

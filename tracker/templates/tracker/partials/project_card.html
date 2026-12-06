@@ -1,0 +1,9 @@
+<a class="pcard c-{{ p.color }}" href="{% url 'tracker:project' p.id %}" data-soft>
+  <span class="pcard__top"><span class="pcard__name">{% if p.emoji %}{{ p.emoji }}{% else %}<i class="dot"></i>{% endif %} {{ p.name }}</span>
+    {% if p.kind == 'project' and p.status != 'active' %}<span class="pill">{{ p.get_status_display }}</span>{% endif %}</span>
+  {% if p.description %}<span class="pcard__desc">{{ p.description }}</span>{% endif %}
+  <span class="pcard__bottom">
+    <span class="pcard__stat"><b class="num">{{ p.n_done }}<small>/{{ p.n_total }}</small></b><span>в этом месяце{% if p.n_backlog %} · бэклог {{ p.n_backlog }}{% endif %}</span></span>
+    {% if p.deadline_text %}<span class="chip-s">до {{ p.deadline_text }}</span>{% endif %}
+  </span>
+</a>

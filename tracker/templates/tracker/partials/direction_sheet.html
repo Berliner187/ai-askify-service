@@ -1,0 +1,18 @@
+<form method="post" action="{% if is_new %}{% url 'tracker:direction_sheet_new' %}{% else %}{% url 'tracker:direction_sheet' direction.id %}{% endif %}" data-ajax class="sheetform" novalidate>
+  <div class="grab" aria-hidden="true"></div>
+  <header class="sheet__head">
+    <h3>{% if is_new %}Новое направление{% else %}Направление{% endif %}</h3>
+    <button class="iconbtn" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
+  </header>
+  <p class="muted small">Часть проекта «{{ project.name }}»: например SEO, статьи, инфраструктура.</p>
+  {% if is_new %}<input type="hidden" name="project" value="{{ project.id }}">{% endif %}
+  {% if form.non_field_errors %}<p class="err">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+  <div class="field">
+    <input class="titlein" type="text" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="40" placeholder="Название" autocomplete="off" required autofocus>
+    {% for e in form.name.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  </div>
+  <footer class="sheet__foot">
+    <button class="btn btn--wide" type="submit">{% if is_new %}Добавить{% else %}Сохранить{% endif %}</button>
+    {% if not is_new %}<div class="dangerrow"><span></span><button class="linkbtn linkbtn--danger" type="button" data-post="{% url 'tracker:direction_delete' direction.id %}" data-confirm="Удалить направление? Задачи останутся в проекте." data-close-sheet>Удалить</button></div>{% endif %}
+  </footer>
+</form>

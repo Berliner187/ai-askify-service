@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ru" class="scroll-smooth">
+<head>
+    {% load static %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>О сервисе Летучка: кто мы, чем занимаемся, партнёры и контакты</title>
+    <meta name="description" content="Летучка — российский сервис, который создаёт тесты по тексту и файлам PDF/Word с автопроверкой. Рассказываем, чем занимаемся, для кого работаем, с кем сотрудничаем и как с нами связаться.">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <meta name="theme-color" content="#0F0E13">
+    <link rel="canonical" href="https://letychka.ru/about/">
+
+    {% static 'img/letychka-og.png' as og_image %}
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://letychka.ru/about/">
+    <meta property="og:title" content="О сервисе Летучка">
+    <meta property="og:description" content="Российский ИИ-генератор тестов по тексту и файлам: чем занимаемся, для кого работаем, партнёры и контакты.">
+    <meta property="og:image" content="https://letychka.ru{{ og_image }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:site_name" content="Летучка — ИИ-генератор тестов по тексту">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://letychka.ru{{ og_image }}">
+
+    <link rel="icon" href="{% static 'img/favicon.ico' %}" type="image/x-icon">
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'img/apple-touch-icon.png' %}">
+    <meta name="yandex-verification" content="be2137152cc2e9ac">
+
+    <script>document.documentElement.classList.add('js')</script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Wix+Madefor+Display:wght@600;700;800&display=swap" rel="stylesheet">
+
+    {% if debug %}
+        <script src="https://cdn.tailwindcss.com"></script>
+    {% else %}
+        <script src="{% static 'vendor/tailwind.full.min.js' %}"></script>
+    {% endif %}
+
+    <style>
+        :root { --bg-base: #0F0E13; --ease: cubic-bezier(0.16, 1, 0.3, 1); }
+        html, body { overflow-x: clip; }
+        body {
+            background-color: var(--bg-base);
+            font-family: 'Golos Text', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #E5E7EB; letter-spacing: -0.012em; -webkit-font-smoothing: antialiased;
+        }
+        h1, h2, h3, h4, .font-display { font-family: 'Wix Madefor Display', 'Golos Text', sans-serif; letter-spacing: -0.03em; }
+        .icon { width: 1em; height: 1em; display: inline-block; flex-shrink: 0; }
+        section[id] { scroll-margin-top: 84px; }
+
+        /* ---------- Остров-навигация (как на главной) ---------- */
+        @keyframes intro-nav { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+        .intro-nav { animation: intro-nav .7s var(--ease) .05s backwards; }
+        .isl-wrap {
+            --g: 12px; --top: 12px; --max: 1280px; --h: 56px; --pad: 8px; --r: 24px;
+            --bh: calc(var(--h) - var(--pad) * 2); --br: calc(var(--r) - var(--pad));
+            position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+            padding: calc(var(--top) + env(safe-area-inset-top, 0px)) var(--g) 0;
+            pointer-events: none; transition: padding-top .6s var(--ease);
+        }
+        @media (min-width: 640px)  { .isl-wrap { --g: 16px; --top: 16px; } }
+        .isl-wrap.is-compact { --top: 8px; --h: 52px; --pad: 6px; }
+        @media (min-width: 1024px) { .isl-wrap.is-compact { --top: 10px; --max: 960px; --h: 48px; } }
+        .isl {
+            position: relative; pointer-events: auto; width: 100%; max-width: var(--max); margin-inline: auto;
+            border-radius: var(--r); background: rgba(20,19,26,.75);
+            -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+            transition: max-width .7s var(--ease), background-color .4s ease, box-shadow .5s ease;
+            will-change: transform; transform: translateZ(0);
+        }
+        .isl::before {
+            content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+            background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.045) 45%, rgba(255,255,255,.07));
+            -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            -webkit-mask-composite: xor; mask-composite: exclude;
+        }
+        .is-compact .isl { background: rgba(14,13,19,.8); box-shadow: 0 18px 40px -18px rgba(0,0,0,.85), 0 2px 8px -2px rgba(0,0,0,.45); }
+        .is-open .isl { background: rgba(16,15,21,.94); }
+        @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+            .isl, .is-compact .isl { background: rgba(16,15,21,.96); }
+        }
+        .isl-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; height: var(--h); padding: 0 var(--pad); transition: height .6s var(--ease), padding .6s var(--ease); }
+        @media (min-width: 1024px) { .isl-bar { grid-template-columns: 1fr auto 1fr; gap: 16px; } }
+        .isl-logo { justify-self: start; display: flex; align-items: center; margin-left: 8px; border-radius: 10px; }
+        .isl-logo img { display: block; height: 26px; width: auto; }
+        @media (min-width: 640px) { .isl-logo img { height: 30px; } .is-compact .isl-logo img { height: 26px; } }
+        .isl-links { position: relative; display: none; align-items: center; gap: 2px; }
+        @media (min-width: 1024px) { .isl-links { display: flex; } }
+        .isl-links a {
+            position: relative; z-index: 1; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 12px;
+            font-size: 13.5px; font-weight: 500; color: #A1A1AA; white-space: nowrap; transition: color .2s ease;
+        }
+        .isl-links a:hover { color: #F4F4F5; }
+        .isl-links a[aria-current="true"] { color: #fff; }
+        .isl-indicator {
+            position: absolute; left: 0; top: 50%; height: 32px; margin-top: -16px; width: 0; border-radius: 12px; pointer-events: none; opacity: 0;
+            background: rgba(255,255,255,.065); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), inset 0 1px 0 rgba(255,255,255,.05);
+            transition: transform .55s var(--ease), width .55s var(--ease), opacity .3s ease;
+        }
+        .isl-actions { justify-self: end; display: flex; align-items: center; gap: 6px; }
+        .isl-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+            height: var(--bh); padding: 0 16px; border-radius: var(--br);
+            font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+            transition: height .6s var(--ease), border-radius .6s var(--ease), background-color .2s ease, color .2s ease, box-shadow .2s ease, transform .15s ease;
+        }
+        .isl-btn:active { transform: translateY(1px); }
+        .isl-btn--ghost { color: #D4D4D8; }
+        .isl-btn--ghost:hover { color: #fff; background: rgba(255,255,255,.06); }
+        .isl-btn--primary { color: #fff; background: #4F46E5; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 6px 18px -8px rgba(79,70,229,.8); }
+        .isl-btn--primary:hover { background: #5B54EA; }
+        .isl-arrow { font-size: 12px; opacity: .8; transition: transform .25s var(--ease); }
+        .isl-btn--primary:hover .isl-arrow { transform: translateX(2px); }
+        .isl-login { display: none; }
+        @media (min-width: 640px) { .isl-login { display: inline-flex; } }
+        .isl-user { padding: 0 12px 0 calc((var(--bh) - 28px) / 2); }
+        .isl-ava { width: 28px; height: 28px; border-radius: 99px; display: grid; place-items: center; flex-shrink: 0; font-size: 12px; font-weight: 700; color: #E0E7FF; background: linear-gradient(180deg, #5B54EA, #4338CA); box-shadow: inset 0 1px 0 rgba(255,255,255,.22); }
+        .isl-user-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+        @media (max-width: 639px) { .isl-arrow { display: none; } .isl-user { padding: 0; width: var(--bh); } .isl-user-name { display: none; } }
+        .isl-burger { position: relative; width: var(--bh); padding: 0; }
+        .isl-burger i { position: absolute; left: 50%; top: 50%; width: 16px; height: 1.5px; margin: -.75px 0 0 -8px; border-radius: 2px; background: currentColor; transition: transform .45s var(--ease); }
+        .isl-burger i:first-child { transform: translateY(-3.5px); }
+        .isl-burger i:last-child  { transform: translateY(3.5px); }
+        .is-open .isl-burger { color: #fff; background: rgba(255,255,255,.06); }
+        .is-open .isl-burger i:first-child { transform: rotate(45deg); }
+        .is-open .isl-burger i:last-child  { transform: rotate(-45deg); }
+        @media (min-width: 1024px) { .isl-burger { display: none; } }
+        .isl-menu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .5s var(--ease); }
+        .isl-menu > div { min-height: 0; overflow: hidden; }
+        .is-open .isl-menu { grid-template-rows: 1fr; }
+        @media (min-width: 1024px) { .isl-menu { display: none; } }
+        .isl-menu-inner { padding: 0 var(--pad) var(--pad); }
+        .isl-menu nav { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+        .isl-menu nav a {
+            display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 12px; border-radius: var(--br);
+            font-size: 16px; font-weight: 500; color: #D4D4D8; opacity: 0; transform: translateY(-6px);
+            transition: opacity .3s ease, transform .45s var(--ease), background-color .2s ease, color .2s ease;
+        }
+        .is-open .isl-menu nav a { opacity: 1; transform: none; transition-delay: calc(var(--i, 0) * 35ms + 90ms); }
+        .isl-menu nav a:hover, .isl-menu nav a:active { color: #fff; background: rgba(255,255,255,.05); }
+        .isl-menu nav a[aria-current="true"] { color: #fff; background: rgba(255,255,255,.06); }
+        .isl-progress { position: absolute; left: var(--r); right: var(--r); bottom: 0; height: 1px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .4s ease; }
+        .isl-progress i { display: block; height: 100%; background: rgba(129,145,248,.85); transform-origin: left; transform: scaleX(0); }
+        .is-compact .isl-progress { opacity: 1; }
+        .is-open .isl-progress { opacity: 0; }
+        .isl-scrim { position: fixed; inset: 0; z-index: 49; background: rgba(8,8,11,.55); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; }
+        .isl-scrim.is-on { opacity: 1; visibility: visible; transition: opacity .35s ease; }
+        html.isl-lock { overflow: hidden; }
+        .isl a:focus-visible, .isl button:focus-visible { outline: 2px solid #818CF8; outline-offset: 2px; }
+
+        /* ---------- Появление при скролле ---------- */
+        html.js [data-reveal] {
+            opacity: 0; transform: translateY(28px); filter: blur(6px);
+            transition: opacity .8s var(--ease) calc(var(--i, 0) * 90ms), transform 1s var(--ease) calc(var(--i, 0) * 90ms),
+                        filter .8s var(--ease) calc(var(--i, 0) * 90ms), border-color .3s ease, background-color .3s ease;
+        }
+        html.js [data-reveal].in { opacity: 1; transform: none; filter: none; }
+
+        /* ---------- Карточки и чипы ---------- */
+        .ab-card {
+            position: relative; border-radius: 32px; background: #111016; border: 1px solid rgba(255,255,255,.08);
+            padding: 28px; transition: border-color .3s ease;
+        }
+        @media (min-width: 640px) { .ab-card { padding: 32px; } }
+        .ab-card:hover { border-color: rgba(255,255,255,.16); }
+        .ab-card::before {
+            content: ''; position: absolute; top: 0; left: 12%; right: 12%; height: 1px; pointer-events: none;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,.14), transparent);
+        }
+        .ab-badge { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; color: #A5B4FC; background: rgba(99,102,241,.12); box-shadow: inset 0 0 0 1px rgba(129,140,248,.22); }
+        .ab-chip {
+            display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px;
+            font-size: 12.5px; color: #D4D4D8; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07);
+            transition: background-color .2s ease, color .2s ease, box-shadow .2s ease;
+        }
+        a.ab-chip:hover { color: #fff; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+
+
+        .ab-row {
+            display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 24px;
+            background: #111016; border: 1px solid rgba(255,255,255,.08);
+            transition: border-color .25s ease, background-color .25s ease, transform .35s var(--ease);
+        }
+        a.ab-row:hover { border-color: rgba(255,255,255,.18); background: #15141b; transform: translateY(-1px); }
+        .ab-logo {
+            position: relative; width: 52px; height: 52px; border-radius: 16px; flex-shrink: 0; overflow: hidden;
+            display: grid; place-items: center; background: var(--c, #4F46E5);
+        }
+        .ab-logo b { font: 800 20px/1 'Wix Madefor Display', sans-serif; color: #0F0E13; }
+        .ab-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 6px; background: #0F0E13; }
+        .ab-go { font-size: 16px; color: #52525B; transition: color .2s ease, transform .3s var(--ease); }
+        a.ab-row:hover .ab-go { color: #E4E4E7; transform: translate(2px, -2px); }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0ms !important; }
+        }
+    </style>
+
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": "https://letychka.ru/#org",
+                "name": "Летучка",
+                "url": "https://letychka.ru/",
+                "logo": "https://letychka.ru{% static 'img/logo-header.webp' %}",
+                "email": "support@letychka.ru",
+                "description": "Российский сервис создания тестов по тексту и файлам с автопроверкой и аналитикой результатов.",
+                "foundingDate": "2024",
+                "sameAs": [
+                    "https://rutube.ru/video/05833232f69b6dd32e4ccd0e9ec63c4b/",
+                    "https://youtu.be/Y12ldg547uo",
+                    "https://productradar.ru/product/letuchka",
+                    "https://svoivit.ru/listings/letuchka",
+                    "https://youragents.me/ru/agents/128-letuchka",
+                    "https://startpack.ru/application/letychka-ru",
+                    "https://picktech.ru/product/letuchka/"
+                ]
+            },
+            {
+                "@type": "AboutPage",
+                "@id": "https://letychka.ru/about/#page",
+                "url": "https://letychka.ru/about/",
+                "name": "О сервисе Летучка",
+                "inLanguage": "ru",
+                "about": { "@id": "https://letychka.ru/#org" }
+            }
+        ]
+    }
+    </script>
+
+    <!-- Yandex.Metrika -->
+    <script>
+        window.addEventListener('load', function () {
+            setTimeout(function () {
+                (function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+                m[i].l=1*new Date();
+                for (var j = 0; j < document.scripts.length; j++) { if (document.scripts[j].src === r) { return; } }
+                k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})
+                (window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");
+                ym(98823704, "init", { clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: true });
+            }, 1500);
+        });
+    </script>
+    <noscript><div><img src="https://mc.yandex.ru/watch/98823704" style="position:absolute; left:-9999px;" alt=""></div></noscript>
+</head>
+<body class="min-h-screen">
+
+    <!-- Спрайт иконок -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h9M8.5 4L12.5 8l-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-ext" viewBox="0 0 24 24"><path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 7l8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 4 4 0 0 1-4-4 4 4 0 0 1-5-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="11" r="1.2" fill="currentColor"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/><circle cx="16" cy="14" r="1" fill="currentColor"/></symbol>
+        <symbol id="ab-i-gen" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6M9.5 13.5L12 11l2.5 2.5"/></g></symbol>
+        <symbol id="ab-i-edit" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></g></symbol>
+        <symbol id="ab-i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></g></symbol>
+        <symbol id="ab-i-chart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20h16"/><path d="M7 16v-4M12 16V6M17 16v-7"/></g></symbol>
+        <symbol id="ab-i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </svg>
+
+    <!-- ====================================================== -->
+    <!--   НАВИГАЦИЯ                                            -->
+    <!-- ====================================================== -->
+    <div id="island-scrim" class="isl-scrim" aria-hidden="true"></div>
+    <header id="island-nav" class="isl-wrap">
+        <div class="isl intro-nav">
+            <div class="isl-bar">
+                <a href="/" class="isl-logo" title="Летучка — генератор тестов">
+                    <img src="{% static 'img/logo-header.webp' %}" alt="Летучка" height="32">
+                </a>
+
+                <nav class="isl-links" aria-label="Разделы страницы">
+                    <span class="isl-indicator" aria-hidden="true"></span>
+                    <a href="#what">О сервисе</a>
+                    <a href="#partners">Партнёры</a>
+                    <a href="#catalogs">Каталоги</a>
+                    <a href="#contacts">Контакты</a>
+                </nav>
+
+                <div class="isl-actions">
+                    {% if username and username != 0 and username != "0" %}
+                        <a href="{% url 'create' %}" class="isl-btn isl-btn--ghost isl-user" aria-label="Личный кабинет: {{ username }}">
+                            <span class="isl-ava" aria-hidden="true">{{ username|slice:":1"|upper }}</span>
+                            <span class="isl-user-name">{{ username }}</span>
+                        </a>
+                    {% else %}
+                        <a href="/login" class="isl-btn isl-btn--ghost isl-login">Войти</a>
+                        <a href="{% url 'create' %}" class="isl-btn isl-btn--primary">
+                            <span>Создать тест</span>
+                            <svg class="icon isl-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+                        </a>
+                    {% endif %}
+                    <button id="burger-btn" type="button" class="isl-btn isl-btn--ghost isl-burger"
+                            aria-label="Открыть меню" aria-expanded="false" aria-controls="island-menu"><i></i><i></i></button>
+                </div>
+            </div>
+
+            <div id="island-menu" class="isl-menu" inert>
+                <div>
+                    <div class="isl-menu-inner">
+                        <nav aria-label="Меню">
+                            <a href="#what"     style="--i:0"><span>О сервисе</span></a>
+                            <a href="#partners" style="--i:1"><span>Партнёры</span></a>
+                            <a href="#catalogs" style="--i:2"><span>Каталоги</span></a>
+                            <a href="#contacts" style="--i:3"><span>Контакты</span></a>
+                            <a href="/" style="--i:4"><span>На главную</span></a>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+
+            <span class="isl-progress" aria-hidden="true"><i id="island-progress"></i></span>
+        </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 sm:px-6 pt-28 sm:pt-36 pb-20">
+
+    <!-- О сервисе -->
+    <section id="what" class="pb-14 sm:pb-16">
+        <div class="font-mono text-[10px] sm:text-[11px] tracking-widest text-zinc-500 uppercase select-none mb-4" data-reveal>[ О сервисе ]</div>
+        <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight text-white font-display" data-reveal style="--i:1">О&nbsp;Летучке</h1>
+        <p class="mt-5 text-base text-zinc-300 leading-relaxed" data-reveal style="--i:2">
+            Летучка&nbsp;&mdash; российский сервис, который создаёт тесты по&nbsp;тексту и&nbsp;файлам PDF/Word с&nbsp;автопроверкой ответов. Загрузите параграф или лекцию&nbsp;&mdash; через несколько секунд получите тест со&nbsp;ссылкой для учеников или бланком для печати.
+        </p>
+        <p class="mt-3 text-sm text-zinc-500 leading-relaxed" data-reveal style="--i:3">
+            Работаем с&nbsp;2024 года. Для учителей, преподавателей вузов, репетиторов и&nbsp;тех, кто обучает персонал.
+        </p>
+        <a href="{% url 'create' %}" class="mt-7 inline-flex items-center gap-3 h-12 pl-6 pr-2 rounded-full bg-white text-[#0F0E13] text-[13px] font-extrabold uppercase tracking-wider hover:bg-indigo-50 transition-colors" data-reveal style="--i:4">
+            Создать тест
+            <span class="w-8 h-8 rounded-full bg-indigo-600 text-white grid place-items-center"><svg class="icon text-xs"><use href="#i-arrow"/></svg></span>
+        </a>
+    </section>
+
+    <!-- Партнёры -->
+    <section id="partners" class="pb-14 sm:pb-16">
+        <h2 class="text-2xl sm:text-3xl font-bold text-white font-display" data-reveal>Партнёры</h2>
+        <p class="mt-2 text-sm text-zinc-500" data-reveal style="--i:1">Образовательные проекты и&nbsp;сообщества, с&nbsp;которыми мы&nbsp;работаем</p>
+
+        <div class="mt-6 space-y-3">
+            <!-- Логотип: положите файл в static/img/partners/ — если файла нет, покажется буква -->
+            <a href="https://everytutor.ru/" target="_blank" rel="noopener" class="ab-row" data-reveal style="--i:0">
+                <span class="ab-logo" style="--c:#34D399"><b>E</b><img src="/static/img/partners/everytutor.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">EveryTutor</span><span class="block mt-0.5 text-[13px] text-zinc-500">Сервис поиска репетиторов с&nbsp;рейтингом и&nbsp;отзывами</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+        </div>
+    </section>
+
+    <!-- Каталоги -->
+    <section id="catalogs" class="pb-14 sm:pb-16">
+        <h2 class="text-2xl sm:text-3xl font-bold text-white font-display" data-reveal>Мы в&nbsp;каталогах</h2>
+        <p class="mt-2 text-sm text-zinc-500" data-reveal style="--i:1">Площадки, где можно найти Летучку</p>
+
+        <div class="mt-6 space-y-3">
+            <a href="https://productradar.ru/product/letuchka?utm_source=badge-resident" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#818CF8"><b>P</b><img src="/static/img/partners/productradar.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">Product Radar</span><span class="block mt-0.5 text-[13px] text-zinc-500">Каталог российских digital-продуктов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://ailist.ru/" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#E8503A"><b>A</b><img src="/static/img/partners/ailist.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">ailist.ru</span><span class="block mt-0.5 text-[13px] text-zinc-500">Каталог нейросетей и&nbsp;ИИ-сервисов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://svoivit.ru/listings/letuchka" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#60A5FA"><b>С</b><img src="/static/img/partners/svoivit.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">Свои в&nbsp;ИТ</span><span class="block mt-0.5 text-[13px] text-zinc-500">Сообщество и&nbsp;каталог IT-проектов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://youragents.me/ru/agents/128-letuchka" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#A78BFA"><b>Y</b><img src="/static/img/partners/youragents.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">YourAgents</span><span class="block mt-0.5 text-[13px] text-zinc-500">Каталог ИИ-агентов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://startpack.ru/application/letychka-ru" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#38BDF8"><b>S</b><img src="/static/img/partners/startpack.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">Startpack</span><span class="block mt-0.5 text-[13px] text-zinc-500">Каталог облачных сервисов и&nbsp;программ с&nbsp;отзывами</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://picktech.ru/product/letuchka/" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#FBBF24"><b>P</b><img src="/static/img/partners/picktech.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">PickTech</span><span class="block mt-0.5 text-[13px] text-zinc-500">Каталог IT-решений и&nbsp;интеграторов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+        </div>
+    </section>
+
+    <!-- Медиа -->
+    <section id="media" class="pb-14 sm:pb-16">
+        <h2 class="text-2xl sm:text-3xl font-bold text-white font-display" data-reveal>Медиа</h2>
+        <p class="mt-2 text-sm text-zinc-500" data-reveal style="--i:1">Обзоры и&nbsp;видео о&nbsp;Летучке</p>
+
+        <div class="mt-6 space-y-3">
+            <a href="https://ailist.ru/nejroseti-dlya-ucheby-i-studentov-2026/" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#E8503A"><b>A</b><img src="/static/img/partners/ailist.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">Обзор на&nbsp;ailist</span><span class="block mt-0.5 text-[13px] text-zinc-500">Нейросети для учёбы и&nbsp;студентов</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://rutube.ru/video/05833232f69b6dd32e4ccd0e9ec63c4b/" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#27272A"><svg class="icon text-2xl text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">RuTube</span><span class="block mt-0.5 text-[13px] text-zinc-500">Видео о&nbsp;сервисе</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="https://youtu.be/Y12ldg547uo" target="_blank" rel="noopener" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#DC2626"><svg class="icon text-2xl text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">YouTube</span><span class="block mt-0.5 text-[13px] text-zinc-500">Видео о&nbsp;сервисе</span></span>
+                <svg class="icon ab-go"><use href="#i-ext"/></svg>
+            </a>
+            <a href="/media" class="ab-row" data-reveal>
+                <span class="ab-logo" style="--c:#6366F1"><b>Л</b><img src="/static/img/logo.png" alt="" loading="lazy" onerror="this.remove()"></span>
+                <span class="min-w-0 flex-1"><span class="block text-[15px] font-semibold text-zinc-100">Журнал Летучки</span><span class="block mt-0.5 text-[13px] text-zinc-500">Разборы и&nbsp;приёмы: как делать тесты и&nbsp;проверять знания</span></span>
+                <svg class="icon ab-go"><use href="#i-arrow"/></svg>
+            </a>
+        </div>
+    </section>
+
+    <!-- Контакты -->
+    <section id="contacts">
+        <h2 class="text-2xl sm:text-3xl font-bold text-white font-display" data-reveal>Контакты</h2>
+        <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3" data-reveal>
+            <a href="mailto:support@letychka.ru" class="ab-row">
+                <span class="ab-logo" style="--c:#818CF8"><svg class="icon text-xl text-white"><use href="#i-mail"/></svg></span>
+                <span class="min-w-0"><span class="block text-[13px] text-zinc-500">По всем вопросам</span><span class="block text-[15px] font-semibold text-zinc-100 truncate">support@letychka.ru</span></span>
+            </a>
+            <a href="mailto:kozak187er@yandex.ru" class="ab-row">
+                <span class="ab-logo" style="--c:#52525B"><svg class="icon text-xl text-white"><use href="#i-mail"/></svg></span>
+                <span class="min-w-0"><span class="block text-[13px] text-zinc-500">Резервный</span><span class="block text-[15px] font-semibold text-zinc-100 truncate">kozak187er@yandex.ru</span></span>
+            </a>
+        </div>
+    </section>
+
+</main>
+
+
+    <!-- ====================================================== -->
+    <!--   ФУТЕР                                                -->
+    <!-- ====================================================== -->
+    <footer class="mt-4 border-t border-white/[0.06] bg-[#0C0B0F]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-8 py-14">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-10">
+                <div class="space-y-4">
+                    <a href="/" class="inline-flex"><img src="{% static 'img/logo-header.webp' %}" alt="Летучка" height="32" class="h-8 w-auto" loading="lazy"></a>
+                    <p class="text-xs text-zinc-500 leading-relaxed max-w-xs">
+                        Российский сервис создания тестов по тексту и файлам с автопроверкой и аналитикой результатов.
+                    </p>
+
+                    <div class="pt-2">
+                        <span class="block text-[10px] font-semibold tracking-wider text-zinc-500 uppercase mb-2.5">Мы в каталогах</span>
+                        <div class="flex flex-wrap gap-2 max-w-[280px]">
+                            <a href="https://productradar.ru/product/letuchka?utm_source=badge-resident" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="w-2 h-2 rounded-full bg-indigo-500 group-hover:scale-125 transition-transform"></span><span>Product Radar</span>
+                            </a>
+                            <a href="https://ailist.ru/" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="flex w-3.5 h-2.5 rounded-[2px] overflow-hidden flex-none"><i class="flex-1 bg-[#F4F1EA]"></i><i class="flex-1 bg-[#123FA8]"></i><i class="flex-1 bg-[#E8503A]"></i></span><span>ailist.ru</span>
+                            </a>
+                            <a href="https://svoivit.ru/listings/letuchka" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <svg class="w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-300 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg><span>Свои в ИТ</span>
+                            </a>
+                            <a href="https://youragents.me/ru/agents/128-letuchka" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="w-2 h-2 rounded-full bg-violet-500 group-hover:scale-125 transition-transform"></span><span>YourAgents</span>
+                            </a>
+                            <a href="https://startpack.ru/application/letychka-ru" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="w-2 h-2 rounded-full bg-sky-500 group-hover:scale-125 transition-transform"></span><span>Startpack</span>
+                            </a>
+                            <a href="https://picktech.ru/product/letuchka/" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="w-2 h-2 rounded-full bg-amber-500 group-hover:scale-125 transition-transform"></span><span>PickTech</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <hr class="border-t border-zinc-800/80 my-4">
+
+                    <div class="space-y-2">
+                        <span class="block text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">Медиа и упоминания</span>
+                        <div class="flex flex-wrap gap-2">
+                            <a href="https://ailist.ru/nejroseti-dlya-ucheby-i-studentov-2026/" target="_blank" rel="noopener" class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 transition-all text-xs text-zinc-300 group">
+                                <span class="flex w-3.5 h-2.5 rounded-[2px] overflow-hidden flex-none"><i class="flex-1 bg-[#F4F1EA]"></i><i class="flex-1 bg-[#123FA8]"></i><i class="flex-1 bg-[#E8503A]"></i></span><span>Обзор на ailist</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 flex items-center gap-3.5 text-zinc-400 text-base">
+                        <a href="https://rutube.ru/video/05833232f69b6dd32e4ccd0e9ec63c4b/" target="_blank" rel="noopener" class="hover:text-white transition-colors" title="Летучка AI на Rutube" aria-label="RuTube">
+                            <svg class="icon w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                        </a>
+                        <a href="https://youtu.be/Y12ldg547uo" target="_blank" rel="noopener" class="hover:text-white transition-colors opacity-80 hover:opacity-100" title="YouTube" aria-label="YouTube">
+                            <svg class="icon w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="space-y-3 text-xs">
+                    <span class="font-bold text-white uppercase tracking-wider block">Продукт</span>
+                    <div class="flex flex-col space-y-2 text-zinc-400">
+                        <a href="/#features" class="hover:text-white transition-colors">Возможности</a>
+                        <a href="/#the-choice" class="hover:text-white transition-colors">Предметы</a>
+                        <a href="/#pricing" class="hover:text-white transition-colors">Тарифы</a>
+                        <a href="/#faq" class="hover:text-white transition-colors">Вопросы и ответы</a>
+                        <a href="/test-dlya-uchenikov" class="hover:text-white transition-colors">Тест для учеников</a>
+                        <a href="/create" class="hover:text-white transition-colors">Конструктор тестов</a>
+                        <a href="/about/" class="hover:text-white transition-colors">О сервисе</a>
+                    </div>
+                    <br>
+                    <span class="font-bold text-white uppercase tracking-wider block">Другие проекты by Kozak</span>
+                    <div class="flex flex-col space-y-2 text-zinc-400">
+                        <a href="https://golosok.space/" class="hover:text-white transition-colors">Голосок // Аудио в текст на Mac</a>
+                        <a href="https://taxi-watcher.ru/" class="hover:text-white transition-colors">Taxi Watcher // Такси дешевле</a>
+                    </div>
+                </div>
+
+                <div class="space-y-3 text-xs">
+                    <span class="font-bold text-white uppercase tracking-wider block">Документы</span>
+                    <div class="flex flex-col space-y-2 text-zinc-400">
+                        <a href="/docs/public-offer" class="hover:text-white transition-colors">Публичная оферта</a>
+                        <a href="/docs/privacy-policy" class="hover:text-white transition-colors">Политика конфиденциальности</a>
+                        <span class="text-zinc-600">ИНН 773613171558 / ОГРНИП 3245081071286</span>
+                        <a href="/media" class="hover:text-white transition-colors">Журнал Летучки</a>
+                    </div>
+                </div>
+
+                <div class="space-y-3 text-xs">
+                    <span class="font-bold text-white uppercase tracking-wider block">Связаться</span>
+                    <p class="text-zinc-400">По всем вопросам <br> <a href="mailto:support@letychka.ru" class="text-indigo-400 hover:underline">support@letychka.ru</a></p>
+                    <p class="text-zinc-400">Резервный <br> <a href="mailto:kozak187er@yandex.ru" class="text-indigo-400 hover:underline">kozak187er@yandex.ru</a></p>
+                </div>
+            </div>
+
+            <div class="mt-12 pt-6 border-t border-white/[0.04] flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-zinc-600">
+                <p>Est. 2024 – 2026 // Летучка AI</p>
+                <p>Design &amp; Development <a href="https://berliner187.github.io/" target="_blank" rel="noopener" class="text-zinc-500 hover:text-white transition-colors">by Kozak</a></p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Cookie -->
+    <div id="cookie-banner" hidden class="fixed bottom-4 left-4 right-4 sm:right-auto z-50 sm:max-w-sm rounded-[24px] bg-[#16151B]/95 border border-white/10 shadow-[0_12px_32px_rgba(0,0,0,0.6)] backdrop-blur-2xl p-4 transition-all duration-300 translate-y-8 opacity-0">
+        <div class="flex items-start gap-3">
+            <div class="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 flex-shrink-0 mt-0.5"><svg class="icon text-sm"><use href="#i-cookie"/></svg></div>
+            <div class="space-y-2 flex-grow">
+                <p class="text-[11px] text-zinc-400 leading-snug">Используем cookie, чтобы сайт работал быстро и удобно. Подробнее в <a href="/docs/privacy-policy" target="_blank" class="text-zinc-200 underline">Политике конфиденциальности</a>.</p>
+                <button type="button" id="btn-accept-cookie" class="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition-colors">Понятно</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+        var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        /* ---------- Появление при скролле ---------- */
+        var targets = document.querySelectorAll('[data-reveal]');
+        if ('IntersectionObserver' in window && !reduceMotion) {
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (e) {
+                    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+                });
+            }, { rootMargin: '0px 0px -10% 0px', threshold: 0.12 });
+            targets.forEach(function (el) { io.observe(el); });
+        } else {
+            targets.forEach(function (el) { el.classList.add('in'); });
+        }
+
+        /* ---------- Остров-навигация ---------- */
+        var nav = document.getElementById('island-nav');
+        var burger = document.getElementById('burger-btn');
+        var menu = document.getElementById('island-menu');
+        var scrim = document.getElementById('island-scrim');
+        var progressBar = document.getElementById('island-progress');
+        var indicator = nav.querySelector('.isl-indicator');
+        var allNavLinks = nav.querySelectorAll('.isl-links a, .isl-menu nav a');
+        var compact = false, menuOpen = false, activeId = null;
+
+        function navState() {
+            var y = window.scrollY;
+            var next = compact ? y > 32 : y > 80;
+            if (next !== compact) { compact = next; nav.classList.toggle('is-compact', compact); }
+            var max = document.documentElement.scrollHeight - window.innerHeight;
+            progressBar.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, y / max) : 0).toFixed(4) + ')';
+        }
+        function setMenu(open) {
+            if (open === menuOpen) return;
+            menuOpen = open;
+            nav.classList.toggle('is-open', open);
+            scrim.classList.toggle('is-on', open);
+            document.documentElement.classList.toggle('isl-lock', open);
+            burger.setAttribute('aria-expanded', String(open));
+            burger.setAttribute('aria-label', open ? 'Закрыть меню' : 'Открыть меню');
+            if (open) menu.removeAttribute('inert'); else menu.setAttribute('inert', '');
+        }
+        burger.addEventListener('click', function () { setMenu(!menuOpen); });
+        scrim.addEventListener('click', function () { setMenu(false); });
+        menu.addEventListener('click', function (e) { if (e.target.closest('a')) setMenu(false); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && menuOpen) { setMenu(false); burger.focus(); }
+        });
+        var mqDesktop = window.matchMedia('(min-width: 1024px)');
+        var onBreakpoint = function (e) { if (e.matches) setMenu(false); placeIndicator(false); };
+        if (mqDesktop.addEventListener) mqDesktop.addEventListener('change', onBreakpoint); else mqDesktop.addListener(onBreakpoint);
+
+        function placeIndicator(animate) {
+            var a = activeId && nav.querySelector('.isl-links a[href="#' + activeId + '"]');
+            if (!a || !a.offsetWidth) { indicator.style.opacity = '0'; return; }
+            if (!animate) indicator.style.transition = 'none';
+            indicator.style.width = a.offsetWidth + 'px';
+            indicator.style.transform = 'translateX(' + a.offsetLeft + 'px)';
+            if (!animate) { void indicator.offsetWidth; indicator.style.transition = ''; }
+            indicator.style.opacity = '1';
+        }
+        function setActive(id) {
+            if (id === activeId) return;
+            var fromNothing = !activeId;
+            activeId = id;
+            allNavLinks.forEach(function (a) {
+                a.setAttribute('aria-current', String(!!id && a.getAttribute('href') === '#' + id));
+            });
+            placeIndicator(!fromNothing);
+        }
+        var navIds = ['what', 'partners', 'catalogs', 'media', 'contacts'];
+        if ('IntersectionObserver' in window) {
+            var spy = new IntersectionObserver(function (entries) {
+                entries.forEach(function (e) {
+                    if (e.isIntersecting) setActive(navIds.indexOf(e.target.id) > -1 ? e.target.id : null);
+                });
+            }, { rootMargin: '-45% 0px -50% 0px' });
+            document.querySelectorAll('section[id]').forEach(function (s) { spy.observe(s); });
+        }
+        window.addEventListener('resize', function () { placeIndicator(false); }, { passive: true });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { placeIndicator(false); });
+
+        var ticking = false;
+        window.addEventListener('scroll', function () {
+            if (ticking) return;
+            ticking = true;
+            requestAnimationFrame(function () { navState(); ticking = false; });
+        }, { passive: true });
+        navState();
+
+        /* ---------- Cookie ---------- */
+        var banner = document.getElementById('cookie-banner');
+        var accepted = false;
+        try { accepted = !!localStorage.getItem('cookies_accepted'); } catch (e) {}
+        if (banner && !accepted) {
+            setTimeout(function () {
+                banner.hidden = false;
+                requestAnimationFrame(function () { banner.classList.remove('translate-y-8', 'opacity-0'); });
+            }, 1200);
+            document.getElementById('btn-accept-cookie').addEventListener('click', function () {
+                try { localStorage.setItem('cookies_accepted', 'true'); } catch (e) {}
+                banner.classList.add('translate-y-8', 'opacity-0');
+                setTimeout(function () { banner.hidden = true; }, 300);
+            });
+        }
+    })();
+    </script>
+</body>
+</html>

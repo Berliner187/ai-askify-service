@@ -1,0 +1,48 @@
+{% extends base_template %}
+{% block title %}Архив{% endblock %}
+{% block content %}
+<header class="head"><div class="title"><h1>Архив</h1><span class="sub">Закрытые месяцы и скорость работы</span></div></header>
+
+<section class="group">
+  <h2 class="lbl">Сложность и факт</h2>
+  {% if effort_rows %}
+  <div class="etable">
+    <div class="etable__row etable__row--h"><span>Сложность</span><span>Закрыто</span><span>Среднее время</span><span>В срок</span></div>
+    {% for r in effort_rows %}
+    <div class="etable__row"><span class="eff-label"><span class="eff e{{ r.level }}"><i></i><i></i><i></i></span>{{ r.label }}</span><b class="num">{{ r.n }}</b><b class="num">{{ r.avg }}</b><b class="num">{{ r.on_time }}</b></div>
+    {% endfor %}
+  </div>
+  <p class="hint">Среднее время — от нажатия ▶ до закрытия задачи. Оценивай сложность в карточке задачи: так видно, насколько прогноз совпадает с реальностью.</p>
+  {% else %}
+  <div class="emptystate emptystate--sm"><p class="muted">Здесь появится статистика, когда ты закроешь первые задачи.</p></div>
+  {% endif %}
+</section>
+
+<section class="group">
+  <h2 class="lbl">Месяцы <b>{{ cards|length }}</b></h2>
+  {% if cards %}
+  <div class="agrid">
+    {% for c in cards %}
+    <article class="acard">
+      <header class="acard__head"><h3>{{ c.name }} <span>{{ c.sprint.year }}</span></h3><span class="pill">{{ c.pct }}%</span></header>
+      <b class="num acard__num">{{ c.closed }}<small>/{{ c.total }}</small></b>
+      <span class="bar"><i style="width:{{ c.pct }}%"></i></span>
+      <dl class="acard__facts">
+        <div><dt>Перенесено</dt><dd>{{ c.carried }}</dd></div>
+        <div><dt>Среднее время</dt><dd>{{ c.avg }}</dd></div>
+        <div><dt>В срок</dt><dd>{{ c.on_time }}</dd></div>
+      </dl>
+      {% if c.sprint.goal %}<p class="acard__goal"><span>Фокус</span>{{ c.sprint.goal }}</p>{% endif %}
+      {% if c.sprint.retro %}<p class="acard__retro"><span>Итог</span>{{ c.sprint.retro }}</p>{% endif %}
+      <footer class="acard__foot">
+        <a class="linkbtn" href="{% url 'tracker:month' c.sprint.year c.sprint.month %}" data-soft>Открыть доску</a>
+        <span class="muted small">закрыт {{ c.closed_on }}</span>
+      </footer>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="emptystate emptystate--sm"><p class="muted">Пока ни одного закрытого месяца. На доске месяца есть кнопка «Закрыть месяц» — хвосты уедут в следующий, а итоги останутся здесь.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

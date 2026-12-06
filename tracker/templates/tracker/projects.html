@@ -1,0 +1,33 @@
+{% extends base_template %}
+{% block title %}Проекты{% endblock %}
+{% block content %}
+<header class="head">
+  <div class="title"><h1>Проекты</h1></div>
+  <div class="head__tools"><button class="btn btn--ghost" type="button" data-sheet-url="{% url 'tracker:project_sheet_new' %}"><svg><use href="#i-plus"/></svg>Проект</button></div>
+</header>
+
+{% if not projects and not areas %}
+  <div class="emptystate">
+    <p class="emptystate__t">Пока ни одного проекта</p>
+    <p class="muted">Проект — цель с результатом и сроком. Сфера — бессрочная область: здоровье, дом.</p>
+    <button class="btn" type="button" data-sheet-url="{% url 'tracker:project_sheet_new' %}">Создать проект</button>
+  </div>
+{% endif %}
+
+{% if projects %}
+<section class="group"><h2 class="lbl">Проекты <b>{{ projects|length }}</b></h2>
+  <div class="pgrid">{% for p in projects %}{% include "tracker/partials/project_card.html" %}{% endfor %}</div></section>
+{% endif %}
+{% if areas %}
+<section class="group"><h2 class="lbl">Сферы <b>{{ areas|length }}</b></h2>
+  <div class="pgrid">{% for p in areas %}{% include "tracker/partials/project_card.html" %}{% endfor %}</div></section>
+{% endif %}
+{% if archived %}
+<details class="group archived"><summary class="lbl">В архиве <b>{{ archived|length }}</b></summary>
+  {% for p in archived %}
+  <div class="arow"><span>{{ p.emoji }} {{ p.name }}</span>
+    <button class="btn btn--ghost btn--sm" type="button" data-post="{% url 'tracker:project_archive' p.id %}">Восстановить</button></div>
+  {% endfor %}
+</details>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends base_template %}
+{% block title %}Настройки{% endblock %}
+{% block content %}
+<header class="head"><div class="title"><h1>Настройки</h1></div></header>
+<div class="narrow">
+  <a class="card row-link" href="{{ year_url_today }}" data-soft><span><b>Год</b><span class="muted small">12 месяцев и дедлайны проектов</span></span><svg><use href="#i-right"/></svg></a>
+  <a class="card row-link" href="{% url 'tracker:archive' %}" data-soft><span><b>Архив</b><span class="muted small">Закрытые месяцы, скорость и сложность</span></span><svg><use href="#i-right"/></svg></a>
+  <div class="card" data-form-root>{% include "tracker/partials/settings_form.html" %}</div>
+  <section class="card">
+    <h2 class="lbl">Данные</h2>
+    <p class="muted">Проекты, месяцы и задачи одним JSON-файлом.</p>
+    <a class="btn btn--ghost" href="{% url 'tracker:export' %}">Скачать экспорт</a>
+  </section>
+  <p class="muted small">На телефон: «Поделиться» → «На экран Домой» в Safari или «Установить приложение» в Chrome.</p>
+</div>
+{% endblock %}

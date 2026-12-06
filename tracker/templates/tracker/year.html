@@ -1,0 +1,39 @@
+{% extends base_template %}
+{% block title %}{{ year }}{% endblock %}
+{% block content %}
+<header class="head">
+  <div class="monthnav">
+    <a class="iconbtn" href="{% url 'tracker:year' year|add:'-1' %}" data-soft aria-label="Предыдущий год"><svg><use href="#i-left"/></svg></a>
+    <div class="title">
+      <h1>{{ year }}</h1>
+      <span class="sub">{% if is_current %}Текущий год{% else %}Год{% endif %}</span>
+    </div>
+    <a class="iconbtn" href="{% url 'tracker:year' year|add:'1' %}" data-soft aria-label="Следующий год"><svg><use href="#i-right"/></svg></a>
+  </div>
+</header>
+
+<section class="ygrid">
+  {% for m in months %}
+  <a class="ymonth{% if m.now %} is-now{% endif %}{% if m.future %} is-future{% endif %}" href="{% url 'tracker:month' year m.month %}" data-soft>
+    <span class="ymonth__top"><span class="ymonth__name">{{ m.name }}</span>{% if m.archived %}<span class="pill">В архиве</span>{% elif m.now %}<span class="pill pill--on">Сейчас</span>{% endif %}</span>
+    {% if m.total %}<b class="num ymonth__num">{{ m.closed }}<small>/{{ m.total }}</small></b>{% else %}<b class="num ymonth__num ymonth__num--none">—</b>{% endif %}
+    <span class="bar"><i style="width:{{ m.pct }}%"></i></span>
+    <span class="ymonth__goal">{% if m.goal %}{{ m.goal }}{% elif not m.total %}Задач нет{% endif %}</span>
+  </a>
+  {% endfor %}
+</section>
+
+{% if deadlines %}
+<section class="group">
+  <h2 class="lbl">Дедлайны проектов в {{ year }} <b>{{ deadlines|length }}</b></h2>
+  <div class="dlist dlist--wide">
+    {% for d in deadlines %}
+    <a class="drow c-{{ d.p.color }}" href="{% url 'tracker:project' d.p.id %}" data-soft>
+      <i class="dot"></i><span class="drow__name">{{ d.p.name }}</span>
+      <span class="drow__when {{ d.cls }}"><b>{{ d.date }}</b>{{ d.text }}</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

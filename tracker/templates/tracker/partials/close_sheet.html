@@ -1,0 +1,19 @@
+<form method="post" action="{% url 'tracker:close_sheet' year sprint.month %}" data-ajax class="sheetform" novalidate>
+  <div class="grab" aria-hidden="true"></div>
+  <header class="sheet__head">
+    <h3>Закрыть {{ month_name|lower }}</h3>
+    <button class="iconbtn" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
+  </header>
+  <div class="closesum">
+    <div><b class="num">{{ c.closed }}<small>/{{ c.total }}</small></b><span>закрыто</span></div>
+    <div><b class="num">{{ c.todo|add:c.doing }}</b><span>уедет в {{ next_name|lower }}</span></div>
+  </div>
+  <p class="muted small">Незакрытые задачи перенесутся на следующий месяц с отметкой ↻. Статистика месяца сохранится в архиве.</p>
+  <div class="field">
+    <label for="id_retro" class="lbl">Итог месяца</label>
+    <textarea id="id_retro" name="retro" rows="3" maxlength="1000" placeholder="Что получилось, что нет — пара фраз">{{ form.retro.value|default_if_none:'' }}</textarea>
+    {% for e in form.retro.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  </div>
+  {% if form.non_field_errors or sprint.closed_at %}<p class="err">Месяц уже закрыт.</p>{% endif %}
+  <footer class="sheet__foot"><button class="btn btn--wide" type="submit">Закрыть месяц</button></footer>
+</form>

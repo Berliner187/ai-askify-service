@@ -1,0 +1,19 @@
+<form method="post" action="{% url 'tracker:settings_save' %}" data-ajax>
+  {{ form.non_field_errors }}
+  <div class="field">
+    <label class="lbl" for="id_day_start_hour">Начало дня</label>
+    <p class="muted small">До этого часа задачи и закрытия ещё считаются «вчера». Для тех, кто работает ночью.</p>
+    {{ form.day_start_hour }}
+    {{ form.day_start_hour.errors }}
+  </div>
+  <div class="field">
+    <label class="lbl" for="id_wip_limit">Лимит «В работе»</label>
+    <p class="muted small">Сколько задач можно вести одновременно. При перегрузе доска предупредит. 0 — без лимита.</p>
+    {{ form.wip_limit }}
+  </div>
+  <div class="field">
+    <span class="lbl">Вид месяца по умолчанию</span>
+    <div class="opts">{% for r in form.default_view %}<label class="opt">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+  <button class="btn" type="submit">Сохранить</button>
+</form>

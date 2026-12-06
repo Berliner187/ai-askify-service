@@ -8,10 +8,12 @@ from .admin_dashboard import (
     admin_dashboard_overview_api,
     admin_dashboard_ai_api,
     admin_dashboard_payments_api,
-    admin_dashboard_ads_api
+    admin_dashboard_ads_api,
+    admin_dashboard_pulse_api,
+    admin_dashboard_events_api,
+    admin_dashboard_journey_api,
+    admin_dashboard_user_api,
 )
-
-from .ads import ad_track_event
 
 from .admin_surveys_views import (
     admin_surveys_ops_view,
@@ -45,6 +47,7 @@ urlpatterns = [
     path('test-dlya-uchenikov/', dlya_uchenikov, name='dlya_uchenikov'),
     path('neyroset-dlya-testov/', neyroset_dlya_testov, name='neyroset_dlya_testov'),
     path('testy-dlya-medikov/', medicine_promo, name='medicine_promo'),
+    path('about/', about, name='about'),
 
     path('api/quick-register/', quick_register_api, name='api_quick_register'),
     path('register/', register_view, name='register'),
@@ -187,7 +190,10 @@ urlpatterns = [
     path('api/admin/dashboard/ai/', admin_dashboard_ai_api, name='api_admin_dashboard_ai'),
     path('api/admin/dashboard/payments/', admin_dashboard_payments_api, name='api_admin_dashboard_payments'),
     path('api/admin/dashboard/ads/', admin_dashboard_ads_api, name='api_admin_dashboard_ads'),
-    path('api/ad/v1/<str:survey_id>/event/', ad_track_event, name='ad_track_event'),
+    path('api/admin/dashboard/pulse/', admin_dashboard_pulse_api, name='api_admin_dashboard_pulse'),
+    path('api/admin/dashboard/events/', admin_dashboard_events_api, name='api_admin_dashboard_events'),
+    path('api/admin/dashboard/journey/', admin_dashboard_journey_api, name='api_admin_dashboard_journey'),
+    path('api/admin/dashboard/user/', admin_dashboard_user_api, name='api_admin_dashboard_user'),
     path('unsubscribe/<str:signed_user_id>/', unsubscribe_view, name='unsubscribe'),
     path('email-preview/', preview_release_email, name='preview_release_email'),
     path('api/unisender/webhook/', unisender_webhook_view, name='unisender_webhook'),

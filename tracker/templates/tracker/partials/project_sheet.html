@@ -1,0 +1,37 @@
+<form method="post" action="{% if is_new %}{% url 'tracker:project_sheet_new' %}{% else %}{% url 'tracker:project_sheet' project.id %}{% endif %}" data-ajax class="sheetform" novalidate>
+  <div class="grab" aria-hidden="true"></div>
+  <header class="sheet__head">
+    <h3>{% if is_new %}Новый проект{% else %}Проект{% endif %}</h3>
+    <button class="iconbtn" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
+  </header>
+  {% if form.non_field_errors %}<p class="err">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+
+  <div class="field">
+    <input class="titlein" type="text" name="name" value="{{ form.name.value|default_if_none:'' }}" maxlength="60" placeholder="Название" autocomplete="off" required {% if is_new %}autofocus{% endif %}>
+    {% for e in form.name.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  </div>
+  <div class="field">
+    <span class="lbl">Тип</span>
+    <div class="opts">{% for r in form.kind %}<label class="opt">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+    <p class="hint">Проект — цель с результатом и сроком. Сфера — бессрочная область.</p>
+  </div>
+  <div class="field">
+    <span class="lbl">Цвет</span>
+    <div class="opts opts--colors">{% for r in form.color %}<label class="swatch c-{{ r.data.value }}">{{ r.tag }}<i></i></label>{% endfor %}</div>
+  </div>
+  <div class="field row">
+    <label class="half"><span class="lbl">Эмодзи</span>{{ form.emoji }}</label>
+    <label class="half"><span class="lbl">Дедлайн</span>{{ form.deadline }}</label>
+  </div>
+  <div class="field"><label><span class="lbl">Зачем проект</span>{{ form.description }}</label></div>
+  {% if not is_new %}
+  <div class="field">
+    <span class="lbl">Статус</span>
+    <div class="opts">{% for r in form.status %}<label class="opt">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+  {% endif %}
+  <footer class="sheet__foot">
+    <button class="btn btn--wide" type="submit">{% if is_new %}Создать{% else %}Сохранить{% endif %}</button>
+    {% if not is_new %}<div class="dangerrow"><button class="linkbtn" type="button" data-post="{% url 'tracker:project_archive' project.id %}" data-close-sheet>В архив</button></div>{% endif %}
+  </footer>
+</form>

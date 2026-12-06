@@ -1,0 +1,23 @@
+<article class="task s-{{ t.status }} u{{ t.urgency }}{% if t.project %} c-{{ t.project.color }}{% endif %}{% if mv %} has-mv{% endif %}" data-id="{{ t.id }}" data-status="{{ t.status }}" data-status-url="{% url 'tracker:task_status' t.id %}" data-move-url="{% url 'tracker:task_move' t.id %}">
+  <button class="check" type="button" data-check aria-label="{% if t.status == 'todo' %}Взять в работу{% elif t.status == 'doing' %}Закрыть{% else %}Вернуть в план{% endif %}">
+    <svg>{% if t.status == 'done' %}<use href="#i-check"/>{% elif t.status == 'doing' %}<use href="#i-play"/>{% endif %}</svg>
+  </button>
+  <button class="task__body" type="button" data-sheet-url="{% url 'tracker:task_sheet' t.id %}">
+    <span class="task__title">{{ t.title }}</span>
+    {% if t.note %}<span class="task__note">{{ t.note }}</span>{% endif %}
+    <span class="task__meta">
+      {% if t.urgency == 2 %}<span class="chip-s chip-s--hot">Срочно</span>{% elif t.urgency == 1 %}<span class="chip-s chip-s--mid">Средне</span>{% endif %}
+      {% if t.wait_text %}<span class="chip-s chip-s--wait">{{ t.wait_text }}</span>{% endif %}
+      {% if t.remind_text %}<span class="chip-s due {{ t.remind_cls }}">{{ t.remind_text }}</span>{% endif %}
+      {% if t.due_text %}<span class="chip-s due {{ t.due_cls }}">{{ t.due_text }}</span>{% endif %}
+      {% if t.took_text %}<span class="chip-s">за {{ t.took_text }}</span>{% endif %}
+      {% if t.repeat %}<span class="chip-s" title="Повторяется">⟳ {{ t.get_repeat_display|lower }}</span>{% endif %}
+      {% if t.carry_count %}<span class="chip-s" title="Переносилась из прошлых месяцев">↻ {{ t.carry_count }}</span>{% endif %}
+      {% if t.project and show_project %}<span class="chip-s chip-s--proj"><i class="dot"></i>{{ t.project.name }}{% if t.direction %} · {{ t.direction.name }}{% endif %}</span>{% endif %}
+      {% if t.direction and not show_project %}<span class="chip-s chip-s--proj"><i class="dot"></i>{{ t.direction.name }}</span>{% endif %}
+      {% if t.effort %}<span class="eff e{{ t.effort }}" title="Сложность: {{ t.get_effort_display|lower }}"><i></i><i></i><i></i></span>{% endif %}
+    </span>
+  </button>
+  {% if mv == 'next' %}<button class="task__move" type="button" data-post="{% url 'tracker:task_move' t.id %}" data-fields="plan=next" aria-label="Перенести на следующий месяц" title="На следующий месяц"><svg><use href="#i-fwd"/></svg></button>
+  {% elif mv == 'back' %}<button class="task__move" type="button" data-post="{% url 'tracker:task_move' t.id %}" data-fields="plan={{ plan_key }}" aria-label="Вернуть в этот месяц" title="Вернуть в этот месяц"><svg><use href="#i-back"/></svg></button>{% endif %}
+</article>

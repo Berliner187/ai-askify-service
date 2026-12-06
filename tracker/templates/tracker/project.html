@@ -1,0 +1,50 @@
+{% extends base_template %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block content %}
+<div data-ctx data-plan="{{ plan_key }}" data-project="{{ project_id }}"{% if active_dir %} data-direction="{{ active_dir.id }}"{% endif %} data-quick-label="Записать в «{{ project.name }}»"></div>
+<header class="head head--project c-{{ project.color }}">
+  <div class="title">
+    <a class="back" href="{% url 'tracker:projects' %}" data-soft>← Проекты</a>
+    <h1><i class="dot dot--lg"></i> {{ project.emoji }} {{ project.name }}</h1>
+    <span class="sub">{{ project.get_kind_display }}{% if tab == 'now' and total %} · {{ month_name|lower }}: {{ closed }} из {{ total }}{% endif %}</span>
+    {% if project.description %}<p class="muted pdesc">{{ project.description }}</p>{% endif %}
+  </div>
+  <div class="head__tools">
+    {% if deadline %}<span class="dl {% if deadline.late %}late{% endif %}"><b>до {{ deadline.date }}</b>{{ deadline.text }}</span>{% endif %}
+    <button class="iconbtn" type="button" data-sheet-url="{% url 'tracker:project_sheet' project.id %}" aria-label="Настроить проект"><svg><use href="#i-gear"/></svg></button>
+    <div class="viewswitch">
+      <a href="?tab=now{% if active_dir %}&d={{ active_dir.id }}{% endif %}" data-soft class="{% if tab == 'now' %}on{% endif %}">Сейчас</a>
+      <a href="?tab=backlog{% if active_dir %}&d={{ active_dir.id }}{% endif %}" data-soft class="{% if tab == 'backlog' %}on{% endif %}">Бэклог{% if n_backlog %} · {{ n_backlog }}{% endif %}</a>
+    </div>
+  </div>
+</header>
+
+<div class="dchips" aria-label="Направления">
+  <a class="chip {% if not active_dir %}on{% endif %}" href="?tab={{ tab }}" data-soft>Все</a>
+  {% for d in directions %}<a class="chip {% if active_dir and active_dir.id == d.id %}on{% endif %}" href="?tab={{ tab }}&d={{ d.id }}" data-soft>{{ d.name }}{% if d.n_open %}<b>{{ d.n_open }}</b>{% endif %}</a>{% endfor %}
+  <button class="chip chip--add" type="button" data-sheet-url="{% url 'tracker:direction_sheet_new' %}?project={{ project.id }}" aria-label="Добавить направление"><svg><use href="#i-plus"/></svg>Направление</button>
+  {% if active_dir %}<button class="linkbtn" type="button" data-sheet-url="{% url 'tracker:direction_sheet' active_dir.id %}">Изменить</button>{% endif %}
+</div>
+{% if tab == 'backlog' %}{% include "tracker/partials/quick.html" with cls="quick--page" placeholder="Записать в бэклог проекта" %}{% endif %}
+
+<div class="{% if tab == 'now' %}cols cols--3{% else %}listwrap{% endif %}">
+{% for title, tasks in cols %}
+  {% if tab == 'backlog' or tab == 'now' %}
+  <section class="{% if tab == 'now' %}col{% else %}group{% endif %}">
+    <h2 class="{% if tab == 'now' %}col__bar{% else %}lbl{% endif %}">{{ title }} <b>{{ tasks|length }}</b></h2>
+    <div class="stack">
+      {% for t in tasks %}
+        {% include "tracker/partials/task_card.html" with show_project=False %}
+        {% if tab == 'backlog' %}<button class="btn btn--ghost btn--sm tomonth" type="button" data-post="{% url 'tracker:task_move' t.id %}" data-fields="plan={{ plan_key }}">В этот месяц</button>{% endif %}
+      {% empty %}<p class="empty">{% if tab == 'backlog' %}Бэклог пуст{% else %}Пусто{% endif %}</p>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+{% endfor %}
+</div>
+{% if tab == 'now' and not total %}
+  <div class="emptystate"><p class="emptystate__t">В этом месяце задач нет</p>
+    <p class="muted">Добавь новую или возьми из бэклога.</p>
+    <a class="btn btn--ghost" href="?tab=backlog" data-soft>Открыть бэклог</a></div>
+{% endif %}
+{% endblock %}

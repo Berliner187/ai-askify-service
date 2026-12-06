@@ -1,0 +1,51 @@
+{% extends base_template %}
+{% block title %}Сегодня{% endblock %}
+{% block content %}
+<div data-ctx data-plan="{{ plan_key }}"></div>
+<header class="head">
+  <div class="title">
+    <h1>{{ date_label }}</h1>
+    <span class="sub">{{ weekday }} · неделя {{ week }}</span>
+  </div>
+  <a class="meter" href="{{ month_url_today }}" data-soft aria-label="Открыть месяц">
+    <span class="meter__text">{{ month_name }}: закрыто <b class="num">{{ c.closed }}</b> из {{ c.total }} · осталось {{ left }} {{ left_word }}</span>
+    <span class="bar"><i style="width:{{ c.pct }}%"></i></span>
+  </a>
+</header>
+
+{% include "tracker/partials/quick.html" with cls="quick--mobile" %}
+<div class="split">
+  <div class="split__main">
+  {% if empty %}
+    <div class="emptystate">
+      <p class="emptystate__t">Всё чисто</p>
+      <p class="muted">На сегодня задач нет.</p>
+      <a class="btn btn--ghost" href="{{ month_url_today }}" data-soft>Открыть доску</a>
+    </div>
+  {% else %}
+    {% for title, tasks in sections %}
+      {% if tasks %}
+      <section class="group">
+        <h2 class="lbl">{{ title }} <b>{{ tasks|length }}</b></h2>
+        <div class="stack">{% include "tracker/partials/stack.html" with tasks=tasks show_project=True %}</div>
+      </section>
+      {% endif %}
+    {% endfor %}
+  {% endif %}
+  </div>
+
+  {% if deadlines %}
+  <aside class="split__side">
+    <h2 class="lbl">Дедлайны проектов</h2>
+    <div class="dlist">
+      {% for d in deadlines %}
+      <a class="drow c-{{ d.p.color }}" href="{% url 'tracker:project' d.p.id %}" data-soft>
+        <i class="dot"></i><span class="drow__name">{{ d.p.name }}</span>
+        <span class="drow__when {{ d.cls }}"><b>{{ d.date }}</b>{{ d.text }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

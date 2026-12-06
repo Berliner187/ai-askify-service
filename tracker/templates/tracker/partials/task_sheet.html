@@ -1,0 +1,85 @@
+<form method="post" action="{% if is_new %}{% url 'tracker:task_sheet_new' %}{% else %}{% url 'tracker:task_sheet' task.id %}{% endif %}" data-ajax class="sheetform" novalidate>
+  <div class="grab" aria-hidden="true"></div>
+  <header class="sheet__head">
+    <h3>{% if is_new %}Новая задача{% else %}Задача{% endif %}</h3>
+    <button class="iconbtn" type="button" data-close aria-label="Закрыть"><svg><use href="#i-x"/></svg></button>
+  </header>
+
+  {% if form.non_field_errors %}<p class="err">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+
+  <div class="field">
+    <input class="titlein" type="text" name="title" value="{{ form.title.value|default_if_none:'' }}" maxlength="140" placeholder="Что нужно сделать?" autocomplete="off" enterkeyhint="done" required {% if is_new %}autofocus{% endif %}>
+    {% for e in form.title.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  </div>
+
+  {% if not is_new %}
+  <div class="field">
+    <textarea name="note" rows="3" maxlength="2000" placeholder="Заметка">{{ form.note.value|default_if_none:'' }}</textarea>
+  </div>
+  <div class="field">
+    <span class="lbl">Статус</span>
+    <div class="opts">{% for r in form.status %}<label class="opt s-{{ r.data.value }}">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+
+  <div class="field row" data-wait-fields hidden>
+    <label class="half"><span class="lbl">Чего жду</span>{{ form.waiting_for }}</label>
+    <label class="half"><span class="lbl">Напомнить</span>{{ form.remind_on }}</label>
+  </div>
+  {% endif %}
+
+  <div class="field">
+    <span class="lbl">Срок</span>
+    <div class="opts" data-date-chips>
+      <button type="button" class="opt-btn" data-date="0">Сегодня</button>
+      <button type="button" class="opt-btn" data-date="1">Завтра</button>
+      <button type="button" class="opt-btn" data-date="7">Через неделю</button>
+      <button type="button" class="opt-btn" data-date="">Без срока</button>
+      <input type="date" name="due_date" value="{{ form.due_date.value|default_if_none:'' }}" aria-label="Дата срока">
+    </div>
+    {% for e in form.due_date.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  </div>
+
+  <div class="field">
+    <span class="lbl">Повторять</span>
+    <div class="opts">{% for r in form.repeat %}<label class="opt">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+
+  <div class="field">
+    <span class="lbl">Сложность <em>— примерно, для статистики</em></span>
+    <div class="opts">{% for r in form.effort %}<label class="opt eff-{{ r.data.value }}">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+
+  <div class="field">
+    <span class="lbl">Срочность</span>
+    <div class="opts">{% for r in form.urgency %}<label class="opt urg-{{ r.data.value }}">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+  </div>
+
+  <div class="field row">
+    <label class="half"><span class="lbl">Проект</span>{{ form.project }}</label>
+    <label class="half"><span class="lbl">Направление</span>
+      <select name="direction" data-direction-select>
+        <option value="">Без направления</option>
+        {% for d in form.fields.direction.queryset %}<option value="{{ d.id }}" data-project="{{ d.project_id }}"{% if form.direction.value|stringformat:"s" == d.id|stringformat:"s" %} selected{% endif %}>{{ d.name }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <div class="field"><label class="half"><span class="lbl">Когда</span>{{ form.plan }}</label></div>
+  {% for e in form.project.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  {% for e in form.direction.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  {% for e in form.plan.errors %}<p class="err">{{ e }}</p>{% endfor %}
+
+  {% if not is_new %}
+  <label class="switch"><input type="checkbox" name="is_pinned" {% if form.is_pinned.value %}checked{% endif %}><span>Закрепить в «Сегодня»</span></label>
+  {% for e in form.is_pinned.errors %}<p class="err">{{ e }}</p>{% endfor %}
+  {% endif %}
+
+  <footer class="sheet__foot">
+    <button class="btn btn--wide" type="submit">{% if is_new %}Добавить{% else %}Сохранить{% endif %}</button>
+    {% if not is_new %}
+    <div class="dangerrow">
+      <button class="linkbtn" type="button" data-post="{% url 'tracker:task_status' task.id %}" data-fields="status=dropped" data-close-sheet>Отменить задачу</button>
+      <button class="linkbtn linkbtn--danger" type="button" data-post="{% url 'tracker:task_delete' task.id %}" data-confirm="Удалить задачу насовсем?" data-close-sheet>Удалить</button>
+    </div>
+    {% endif %}
+  </footer>
+</form>

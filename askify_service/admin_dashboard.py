@@ -6,11 +6,19 @@ JSON-эндпоинты «Ситуационного центра» (templates/a
 идут через уже существующие ручки:
     api_admin_set_payment_status, api_admin_grant_premium, api_admin_add_tests,
     api_key_save, api_key_toggle, api_key_test, api_key_delete, api_key_cleanup.
+
+Новое: admin_dashboard_insights_api — аналитика поверх тех же таблиц, без миграций
+(аномалии, прогноз месяца, качество платежей, юнит-экономика, активация, ретеншн,
+heatmap активности, горячие бесплатные, трафик и боты, лента событий, сигналы).
 """
 from __future__ import annotations
 
+import calendar
+import json
+import math
+import re
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from functools import wraps
 import urllib.request
@@ -18,7 +26,7 @@ import urllib.request
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Avg, Count, DecimalField, ExpressionWrapper, F, Max, Min, Q, Sum
-from django.db.models.functions import Length, TruncDate
+from django.db.models.functions import ExtractHour, ExtractWeekDay, Length, TruncDate
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
@@ -242,8 +250,12 @@ def _local_str(dt, fmt="%d.%m.%Y %H:%M"):
 
 
 def _real_users():
-    # Гостевые аккаунты имеют длинные служебные username — исключаем, как и в admin_stats.
-    return AuthUser.objects.annotate(_ulen=Length("username")).filter(_ulen__lt=40)
+    # Настоящие регистрации: без гостевых аккаунтов (guest_…) и служебных длинных username.
+    return (
+        AuthUser.objects.annotate(_ulen=Length("username"))
+        .filter(_ulen__lt=40)
+        .exclude(username__startswith="guest_")
+    )
 
 
 def _purpose_items():
@@ -575,6 +587,7 @@ def admin_dashboard_overview_api(request):
     feed = [
         {
             "title": s.title,
+            "survey_id": str(s.survey_id),
             "author": (feed_authors.get(s.id_staff) or "—") if len(feed_authors.get(s.id_staff) or "") < 40 else "Гость",
             "time": _local_str(s.created_at, "%d.%m %H:%M"),
             "questions": s.questions_count or 0,
@@ -890,7 +903,7 @@ def admin_dashboard_payments_api(request):
             "order_id": p.order_id,
             "amount": _rub(p.amount),
             "status": p.status,
-            "created_at": _local_str(p.created_at),
+            "created_at": _local_str(p.created_at, "%d.%m.%Y %H:%M:%S"),
             "plan_label": _pulse_plan_label(sub.plan_name if sub else ""),
             "plan_raw": sub.plan_name if sub else "",
             "billing_cycle": sub.billing_cycle if sub else "",
@@ -1062,6 +1075,7 @@ def admin_dashboard_ads_api(request):
     feed = [
         {
             "title": titles.get(e.survey_id) or "Тест удалён или служебный",
+            "survey_id": e.survey_id if e.survey_id in titles else "",
             "time": _local_str(e.created_at, "%d.%m %H:%M"),
             "status": "lost" if (e.status == "queued" and e.created_at < now - timedelta(minutes=LOST_AFTER_MIN)) else e.status,
             "error_code": e.error_code,
@@ -1134,4 +1148,1110 @@ def admin_dashboard_ads_api(request):
             "last": _local_str(life["last"], "%d.%m %H:%M"),
             "last_found": _local_str(life["last_found"], "%d.%m %H:%M"),
         },
+    })
+
+
+# --------------------------------------------------------------------------- #
+#  «Пульс»: аналитика поверх существующих таблиц. Без миграций, только чтение.
+#  Эндпоинты:
+#    admin_dashboard_pulse_api   сигналы, радар аномалий, качество платежей,
+#                                прогноз месяца, юнит-экономика, активация,
+#                                удержание, карта активности, трафик и боты
+#    admin_dashboard_events_api  лента последних событий (для TV-режима)
+# --------------------------------------------------------------------------- #
+
+PULSE_CACHE_SECONDS = 45
+USD_CACHE_SECONDS = 6 * 3600
+ANOMALY_Z = 2.5
+MIN_EXPECTED = 3.0          # меньше ожидаемых событий — аномалию не считаем, это шум
+EVENT_WINDOW_H = 72
+EVENT_LIMIT = 40
+HOT_FREE_MIN_GENS = 4       # столько генераций за 14 дней у бесплатного = горячий лид
+SLOW_AI_MS = 15000
+WEEKDAYS_RU = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+WEEKDAYS_RU_FULL = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+
+PENDING_AGES = (
+    ("fresh", "до 1 часа", 0, 1),
+    ("hour", "1–24 часа", 1, 24),
+    ("day", "1–7 дней", 24, 168),
+    ("old", "старше 7 дней", 168, 720),
+)
+
+BOT_MARKERS = (
+    ("googlebot", "Google"), ("yandex", "Яндекс"), ("bingbot", "Bing"), ("gptbot", "GPTBot"),
+    ("claudebot", "ClaudeBot"), ("anthropic", "Anthropic"), ("bytespider", "Bytespider"),
+    ("ahrefs", "Ahrefs"), ("semrush", "Semrush"), ("petalbot", "PetalBot"), ("mj12", "Majestic"),
+    ("facebookexternalhit", "Facebook"), ("telegrambot", "Telegram"), ("whatsapp", "WhatsApp"),
+    ("applebot", "Apple"), ("duckduckbot", "DuckDuckGo"), ("amazonbot", "Amazon"),
+    ("python-requests", "python-requests"), ("curl/", "curl"), ("go-http", "Go-http"),
+    ("headless", "HeadlessChrome"), ("bot", "Прочие боты"), ("spider", "Прочие боты"), ("crawl", "Прочие боты"),
+)
+
+_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_NUM_RE = re.compile(r"/\d{2,}(?=/|$)")
+
+
+# ---------- чистые функции (без БД), их можно тестировать отдельно ---------- #
+
+def _plural(n, one, few, many):
+    a = abs(int(round(n)))
+    m10, m100 = a % 10, a % 100
+    if m10 == 1 and m100 != 11:
+        return one
+    if 2 <= m10 <= 4 and not 12 <= m100 <= 14:
+        return few
+    return many
+
+
+def _fmt_int(v) -> str:
+    return f"{int(round(float(v or 0))):,}".replace(",", " ")
+
+
+def _fmt_rub(v) -> str:
+    return f"{_fmt_int(v)} ₽"
+
+
+def _pct_change(cur, prev):
+    cur, prev = float(cur or 0), float(prev or 0)
+    return round((cur - prev) / prev * 100.0, 1) if prev else None
+
+
+def _median(values):
+    v = sorted(float(x) for x in values)
+    n = len(v)
+    if not n:
+        return 0.0
+    m = n // 2
+    return v[m] if n % 2 else (v[m - 1] + v[m]) / 2.0
+
+
+def _mad(values, center=None):
+    c = _median(values) if center is None else center
+    return _median([abs(float(x) - c) for x in values])
+
+
+def _percentile(values, p):
+    v = sorted(float(x) for x in values)
+    if not v:
+        return None
+    k = (len(v) - 1) * p / 100.0
+    lo, hi = math.floor(k), math.ceil(k)
+    return v[int(lo)] if lo == hi else v[int(lo)] + (v[int(hi)] - v[int(lo)]) * (k - lo)
+
+
+def _day_share(profile, hour_float):
+    """Какая доля суточного объёма обычно набирается к этому часу (по профилю последних недель)."""
+    total = float(sum(profile))
+    hour_float = max(0.0, min(24.0, float(hour_float)))
+    if total <= 0:
+        return hour_float / 24.0
+    h = min(int(hour_float), 23)
+    done = sum(profile[:h]) + profile[h] * (hour_float - h)
+    return max(0.0, min(1.0, done / total))
+
+
+def _baseline(daily, day):
+    """Значения того же дня недели за 8 недель; если мало данных, последние 14 дней."""
+    same = [daily.get(day - timedelta(days=7 * k), 0.0) for k in range(1, 9)]
+    if sum(1 for v in same if v > 0) >= 3:
+        return same
+    return [daily.get(day - timedelta(days=k), 0.0) for k in range(1, 15)]
+
+
+def _assess(daily, profile, today, hour_float):
+    """Сравнение сегодняшнего (с поправкой на время суток) и вчерашнего дня с обычным уровнем."""
+    out = {}
+    for name, day, share in (
+        ("today", today, _day_share(profile, hour_float)),
+        ("yesterday", today - timedelta(days=1), 1.0),
+    ):
+        base = _baseline(daily, day)
+        exp_day = _median(base)
+        spread = 1.4826 * _mad(base)
+        expected = exp_day * share
+        sd = max(spread * math.sqrt(share), math.sqrt(max(expected, 1.0)))
+        actual = daily.get(day, 0.0)
+        z = (actual - expected) / sd if sd else 0.0
+        out[name] = {
+            "actual": round(actual, 2),
+            "expected": round(expected, 2),
+            "z": round(z, 2),
+            "share": round(share, 3),
+            "ready": expected >= MIN_EXPECTED,
+        }
+    return out
+
+
+def _pick_window(assess):
+    """Для сигнала берём сегодня, если день уже достаточно набрался, иначе вчера."""
+    t, y = assess["today"], assess["yesterday"]
+    if t["ready"] and t["share"] >= 0.3:
+        return "today", t
+    return "yesterday", y
+
+
+def _normalize_path(path):
+    path = (path or "/").split("?")[0].split("#")[0]
+    path = _UUID_RE.sub(":id", path)
+    path = _NUM_RE.sub("/:n", path)
+    return path[:80] or "/"
+
+
+def _bot_name(ua):
+    low = (ua or "").lower()
+    for needle, label in BOT_MARKERS:
+        if needle in low:
+            return label
+    return "Другие"
+
+
+def _cumulative(values):
+    acc, out = 0.0, []
+    for v in values:
+        acc += v
+        out.append(round(acc, 2))
+    return out
+
+
+def _forecast_month(mtd, run_rate, days_left, spread):
+    """Прогноз выручки на конец месяца и вилка (80%) по разбросу дневной выручки."""
+    forecast = mtd + run_rate * days_left
+    band = 1.28 * spread * math.sqrt(max(days_left, 0.0))
+    return forecast, max(mtd, forecast - band), forecast + band
+
+
+def _usd_rub():
+    """Курс ЦБ РФ (доллар), кэш 6 часов. Нет ответа — старое значение, нет и его — None."""
+    cached = cache.get("adm_usd_rub")
+    if cached is not None:
+        return cached["v"]
+    rate = None
+    try:
+        req = urllib.request.Request(
+            "https://www.cbr-xml-daily.ru/daily_json.js", headers={"User-Agent": "letychka-admin/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            rate = float(json.loads(resp.read().decode("utf-8"))["Valute"]["USD"]["Value"])
+    except Exception:
+        rate = None
+    if rate:
+        cache.set("adm_usd_rub", {"v": rate}, USD_CACHE_SECONDS)
+        cache.set("adm_usd_rub_stale", rate, 14 * 86400)
+        return rate
+    stale = cache.get("adm_usd_rub_stale")
+    cache.set("adm_usd_rub", {"v": stale}, 300)
+    return stale
+
+
+# ---------- выборки ---------- #
+
+def _user_name(user):
+    if not user:
+        return "—"
+    return user.username if len(user.username) < 40 else "Гость"
+
+
+def _daily_map(qs, field, today, agg=None, days=60):
+    agg = agg or Count("pk")
+    start = today - timedelta(days=days)
+    rows = _by_day(qs.filter(**{f"{field}__date__gte": start}), field, v=agg)
+    return {r["_day"]: float(r["v"] or 0) for r in rows}
+
+
+def _hour_profile(qs, field, today, agg=None, days=28):
+    agg = agg or Count("pk")
+    start = today - timedelta(days=days)
+    rows = (
+        qs.filter(**{f"{field}__date__gte": start, f"{field}__date__lt": today})
+        .order_by()
+        .annotate(_h=ExtractHour(field, tzinfo=MOSCOW_TZ))
+        .values("_h")
+        .annotate(v=agg)
+    )
+    prof = [0.0] * 24
+    for r in rows:
+        prof[int(r["_h"])] += float(r["v"] or 0)
+    return [v / days for v in prof]
+
+
+def _pulse_radar(today, hour_float):
+    metrics = [
+        ("generations", "Генерации", Survey.objects.all(), "created_at", None, True),
+        ("registrations", "Регистрации", _real_users(), "date_joined", None, True),
+        ("payments", "Оплаты", Payment.objects.filter(status="completed"), "created_at", None, True),
+        ("attempts", "Прохождения", TestAttempt.objects.all(), "created_at", None, True),
+        ("ai_errors", "Ошибки AI", APIKeyUsage.objects.filter(success=False), "timestamp", None, False),
+        ("visitors", "Посетители", TrafficLog.objects.filter(is_bot=False), "created_at", Count("ip", distinct=True), True),
+    ]
+    rows = []
+    for key, label, qs, field, agg, more_good in metrics:
+        daily = _daily_map(qs, field, today, agg)
+        profile = _hour_profile(qs, field, today, agg)
+        a = _assess(daily, profile, today, hour_float)
+        win, w = _pick_window(a)
+        rows.append({
+            "key": key, "label": label, "more_good": more_good,
+            "today": a["today"], "yesterday": a["yesterday"], "window": win, "z": w["z"],
+            "actual": w["actual"], "expected": w["expected"], "ready": w["ready"],
+            "weekday": WEEKDAYS_RU[(today if win == "today" else today - timedelta(days=1)).weekday()],
+        })
+    return rows
+
+
+def _pulse_payments(now, period):
+    rng, prev = period.range, period.prev_range
+    sel = lambda status: Q(status=status)  # noqa: E731
+    agg = Payment.objects.filter(created_at__date__range=rng).aggregate(
+        ok_n=Count("pk", filter=sel("completed")), ok_s=Sum("amount", filter=sel("completed")),
+        fail_n=Count("pk", filter=sel("failed")), fail_s=Sum("amount", filter=sel("failed")),
+        pend_n=Count("pk", filter=sel("pending")), pend_s=Sum("amount", filter=sel("pending")),
+    )
+    pagg = Payment.objects.filter(created_at__date__range=prev).aggregate(
+        ok_n=Count("pk", filter=sel("completed")), fail_n=Count("pk", filter=sel("failed")),
+    )
+    pending_all = Payment.objects.filter(status="pending", created_at__gte=now - timedelta(days=30))
+    ages = []
+    for key, label, lo, hi in PENDING_AGES:
+        a = pending_all.filter(
+            created_at__lte=now - timedelta(hours=lo), created_at__gt=now - timedelta(hours=hi)
+        ).aggregate(n=Count("pk"), s=Sum("amount"))
+        ages.append({"key": key, "label": label, "count": a["n"], "amount": _rub(a["s"])})
+
+    failed_rows = list(
+        Payment.objects.filter(created_at__date__range=rng, status="failed")
+        .order_by("-created_at").values("staff_id", "amount", "created_at")[:300]
+    )
+    f_staff = {r["staff_id"] for r in failed_rows}
+    paid_ever = set(
+        Payment.objects.filter(status="completed", staff_id__in=f_staff)
+        .order_by().values_list("staff_id", flat=True).distinct()
+    )
+    lost = {}
+    for r in failed_rows:
+        if r["staff_id"] in paid_ever:
+            continue
+        d = lost.setdefault(r["staff_id"], {"amount": 0.0, "n": 0, "last": r["created_at"]})
+        d["amount"] += _rub(r["amount"])
+        d["n"] += 1
+    top_ids = sorted(lost, key=lambda s: -lost[s]["amount"])[:6]
+    users = {u.id_staff: u for u in AuthUser.objects.filter(id_staff__in=top_ids)}
+    lost_list = [{
+        "staff_id": str(s), "username": _user_name(users.get(s)), "email": (users[s].email if s in users else "") or "",
+        "amount": round(lost[s]["amount"], 2), "count": lost[s]["n"], "last": _local_str(lost[s]["last"], "%d.%m %H:%M"),
+        "test_balance": users[s].test_balance if s in users else 0,
+    } for s in top_ids]
+
+    soon = Subscription.objects.filter(
+        status="active", end_date__gt=now, end_date__lte=now + timedelta(days=7)
+    ).exclude(plan_name__in=FREE_PLAN_NAMES)
+    soon_staff = set(soon.values_list("staff_id", flat=True))
+    last_pay = {}
+    for s, amount in (
+        Payment.objects.filter(status="completed", staff_id__in=soon_staff)
+        .order_by("created_at").values_list("staff_id", "amount")
+    ):
+        last_pay[s] = _rub(amount)
+
+    finished = agg["ok_n"] + agg["fail_n"]
+    prev_finished = pagg["ok_n"] + pagg["fail_n"]
+    return {
+        "ok": {"count": agg["ok_n"], "amount": _rub(agg["ok_s"])},
+        "failed": {"count": agg["fail_n"], "amount": _rub(agg["fail_s"])},
+        "pending": {"count": agg["pend_n"], "amount": _rub(agg["pend_s"])},
+        "success_rate": _rate(agg["ok_n"], finished),
+        "success_rate_prev": _rate(pagg["ok_n"], prev_finished),
+        "pending_ages": ages,
+        "lost_customers": lost_list,
+        "lost_customers_count": len(lost),
+        "lost_customers_amount": round(sum(v["amount"] for v in lost.values()), 2),
+        "at_risk": {"count": len(soon_staff), "amount": round(sum(last_pay.values()), 2)},
+    }
+
+
+def _pulse_money(now, today, period):
+    paid = Payment.objects.filter(status="completed")
+    month_start = today.replace(day=1)
+    dim = calendar.monthrange(today.year, today.month)[1]
+    last_end = month_start - timedelta(days=1)
+    last_start = last_end.replace(day=1)
+    last_dim = last_end.day
+    rows = _by_day(paid.filter(created_at__date__gte=last_start), "created_at", s=Sum("amount"))
+    daily = {r["_day"]: _rub(r["s"]) for r in rows}
+
+    cur_days = [daily.get(month_start + timedelta(days=i), 0.0) for i in range(today.day)]
+    prev_days = [daily.get(last_start + timedelta(days=i), 0.0) for i in range(last_dim)]
+    mtd = sum(cur_days)
+    last_total = sum(prev_days)
+    last_same_point = sum(prev_days[: today.day])
+
+    recent = [daily.get(today - timedelta(days=k), 0.0) for k in range(1, 15)]
+    run_rate = sum(recent) / 14.0
+    spread = (sum((v - run_rate) ** 2 for v in recent) / 14.0) ** 0.5
+    local = timezone.localtime(now, MOSCOW_TZ)
+    profile = _hour_profile(paid, "created_at", today, Sum("amount"))
+    share_today = _day_share(profile, local.hour + local.minute / 60.0)
+    days_left = (dim - today.day) + (1.0 - share_today)
+    forecast, low, high = _forecast_month(mtd, run_rate, days_left, spread)
+
+    best_day = max(range(len(cur_days)), key=lambda i: cur_days[i]) if cur_days else 0
+    past60 = [daily.get(today - timedelta(days=k), 0.0) for k in range(1, 58)]
+    today_rev = daily.get(today, 0.0)
+    return {
+        "month": MONTHS_RU[today.month - 1],
+        "day": today.day,
+        "days_in_month": dim,
+        "mtd": round(mtd, 2),
+        "forecast": round(forecast, 2),
+        "forecast_low": round(low, 2),
+        "forecast_high": round(high, 2),
+        "run_rate": round(run_rate, 2),
+        "last_month_total": round(last_total, 2),
+        "last_month_same_point": round(last_same_point, 2),
+        "pace_delta": _pct_change(mtd, last_same_point),
+        "forecast_delta": _pct_change(forecast, last_total),
+        "cum_cur": _cumulative(cur_days),
+        "cum_prev": _cumulative(prev_days),
+        "daily_month": [round(v, 2) for v in cur_days],
+        "best_day": {"day": best_day + 1, "amount": round(cur_days[best_day], 2)} if cur_days else None,
+        "today": round(today_rev, 2),
+        "record": bool(today_rev > 0 and sum(1 for v in past60 if v > 0) >= 10 and today_rev > max(past60)),
+        "record_prev": round(max(past60), 2) if past60 else 0,
+    }
+
+
+def _plan_stats(day_range):
+    out = {}
+    for r in (
+        Payment.objects.filter(status="completed", created_at__date__range=day_range)
+        .order_by().values("subscription__plan_name")
+        .annotate(s=Sum("amount"), c=Count("pk"), u=Count("staff_id", distinct=True))
+    ):
+        label = _pulse_plan_label(r["subscription__plan_name"])
+        d = out.setdefault(label, {"rev": 0.0, "count": 0, "payers": 0})
+        d["rev"] += _rub(r["s"])
+        d["count"] += r["c"]
+        d["payers"] += r["u"]     # платящий в двух тарифах учтётся дважды, для разложения это допустимо
+    return out
+
+
+def _pulse_arpu(period, k_cur, k_prev):
+    cur, prev = _plan_stats(period.range), _plan_stats(period.prev_range)
+    labels = [l for l in PULSE_PLAN_ORDER if l in cur or l in prev] + [
+        l for l in {*cur, *prev} if l not in PULSE_PLAN_ORDER
+    ]
+    rev_c, rev_p = sum(v["rev"] for v in cur.values()), sum(v["rev"] for v in prev.values())
+    plans = []
+    for l in labels:
+        c, p = cur.get(l, {"rev": 0, "count": 0, "payers": 0}), prev.get(l, {"rev": 0, "count": 0, "payers": 0})
+        plans.append({
+            "label": l,
+            "rev": round(c["rev"], 2), "rev_prev": round(p["rev"], 2),
+            "payers": c["payers"], "payers_prev": p["payers"],
+            "count": c["count"], "count_prev": p["count"],
+            "share": round(c["rev"] / rev_c * 100, 1) if rev_c else 0.0,
+            "share_prev": round(p["rev"] / rev_p * 100, 1) if rev_p else 0.0,
+            "avg": round(c["rev"] / c["count"], 2) if c["count"] else None,
+            "avg_prev": round(p["rev"] / p["count"], 2) if p["count"] else None,
+        })
+    return {
+        "plans": plans,
+        "revenue": {"cur": round(rev_c, 2), "prev": round(rev_p, 2), "delta": _pct_change(rev_c, rev_p)},
+        "payers": {"cur": k_cur, "prev": k_prev, "delta": _pct_change(k_cur, k_prev)},
+        "arpu": {
+            "cur": round(rev_c / k_cur, 2) if k_cur else 0.0,
+            "prev": round(rev_p / k_prev, 2) if k_prev else 0.0,
+            "delta": _pct_change(rev_c / k_cur if k_cur else 0, rev_p / k_prev if k_prev else 0),
+        },
+    }
+
+
+def _pulse_unit(now, period, usd_rub):
+    rng, prev = period.range, period.prev_range
+    keys = list(APIKey.objects.all())
+    prices = _key_prices(keys)
+    gens_c = Survey.objects.filter(created_at__date__range=rng).count()
+    gens_p = Survey.objects.filter(created_at__date__range=prev).count()
+    cost_c, cost_p = _ai_cost_between(rng, prices), _ai_cost_between(prev, prices)
+    tok_c = int(APIKeyUsage.objects.filter(timestamp__date__range=rng).aggregate(t=Sum("tokens_used"))["t"] or 0)
+    tok_p = int(APIKeyUsage.objects.filter(timestamp__date__range=prev).aggregate(t=Sum("tokens_used"))["t"] or 0)
+    rev_c = _rub(Payment.objects.filter(status="completed", created_at__date__range=rng).aggregate(s=Sum("amount"))["s"])
+    rev_p = _rub(Payment.objects.filter(status="completed", created_at__date__range=prev).aggregate(s=Sum("amount"))["s"])
+
+    per_gen_c = cost_c / gens_c if gens_c else None
+    per_gen_p = cost_p / gens_p if gens_p else None
+
+    def _lat(since, until=None):
+        qs = APIKeyUsage.objects.filter(timestamp__gte=since, success=True, response_time_ms__gt=0)
+        if until:
+            qs = qs.filter(timestamp__lt=until)
+        vals = list(qs.values_list("response_time_ms", flat=True)[:20000])
+        return {
+            "n": len(vals),
+            "p50": int(_percentile(vals, 50) or 0),
+            "p95": int(_percentile(vals, 95) or 0),
+            "slow_share": round(sum(1 for v in vals if v >= SLOW_AI_MS) / len(vals) * 100, 1) if vals else None,
+        }
+
+    lat_now = _lat(now - timedelta(hours=24))
+    lat_base = _lat(now - timedelta(days=8), now - timedelta(hours=24))
+
+    by_model = defaultdict(lambda: {"calls": 0, "cost": 0.0, "tokens": 0})
+    key_model = {k.id: k.model_name for k in keys}
+    for r in (
+        APIKeyUsage.objects.filter(timestamp__date__range=rng).order_by()
+        .values("api_key_id", "model_name").annotate(c=Count("pk"), t=Sum("tokens_used"))
+    ):
+        name = r["model_name"] or key_model.get(r["api_key_id"]) or "—"
+        m = by_model[name]
+        m["calls"] += r["c"]
+        m["tokens"] += int(r["t"] or 0)
+        m["cost"] += _cost(r["t"], prices.get(r["api_key_id"], 0))
+    total_cost = sum(m["cost"] for m in by_model.values())
+    models = sorted(
+        ({"label": _pulse_model_label(n) if n != "—" else "—", "calls": m["calls"], "cost": round(m["cost"], 4),
+          "share": round(m["cost"] / total_cost * 100, 1) if total_cost else 0.0}
+         for n, m in by_model.items()),
+        key=lambda x: -x["cost"],
+    )[:4]
+
+    margin = None
+    if usd_rub:
+        margin = round(rev_c - cost_c * usd_rub, 2)
+    return {
+        "usd_rub": usd_rub,
+        "generations": {"cur": gens_c, "prev": gens_p},
+        "cost": {"cur": round(cost_c, 4), "prev": round(cost_p, 4)},
+        "cost_per_gen": {"cur": round(per_gen_c, 5) if per_gen_c is not None else None,
+                         "prev": round(per_gen_p, 5) if per_gen_p is not None else None,
+                         "delta": _pct_change(per_gen_c, per_gen_p) if per_gen_c is not None and per_gen_p else None},
+        "tokens_per_gen": {"cur": round(tok_c / gens_c) if gens_c else None, "prev": round(tok_p / gens_p) if gens_p else None},
+        "revenue_per_gen": {"cur": round(rev_c / gens_c, 2) if gens_c else None, "prev": round(rev_p / gens_p, 2) if gens_p else None},
+        "margin_rub": margin,
+        "ai_share_of_revenue": round(cost_c * usd_rub / rev_c * 100, 1) if usd_rub and rev_c else None,
+        "latency": {"now": lat_now, "base": lat_base},
+        "models": models,
+    }
+
+
+def _activation_for(day_range):
+    users = list(_real_users().filter(date_joined__date__range=day_range).values_list("id_staff", "date_joined"))
+    if not users:
+        return {"n": 0, "ever": 0, "within_24h": 0, "median_hours": None}
+    reg_ids = _real_users().filter(date_joined__date__range=day_range).values("id_staff")
+    first = {
+        r["id_staff"]: r["f"]
+        for r in Survey.objects.filter(id_staff__in=reg_ids).order_by().values("id_staff").annotate(f=Min("created_at"))
+    }
+    ever = within = 0
+    hours = []
+    for sid, joined in users:
+        f = first.get(sid)
+        if f is None:
+            continue
+        ever += 1
+        h = (f - joined).total_seconds() / 3600.0
+        hours.append(max(h, 0.0))
+        if h <= 24:
+            within += 1
+    return {"n": len(users), "ever": ever, "within_24h": within, "median_hours": round(_median(hours), 1) if hours else None}
+
+
+def _pulse_retention(today):
+    start = today - timedelta(days=41)
+    users = list(_real_users().filter(date_joined__date__gte=start).values_list("id_staff", "date_joined")[:6000])
+    reg = {sid: timezone.localtime(dj, MOSCOW_TZ).date() for sid, dj in users}
+    if not reg:
+        return []
+    ids = _real_users().filter(date_joined__date__gte=start).values("id_staff")
+    active = defaultdict(set)
+    for sid, ts in Survey.objects.filter(id_staff__in=ids, created_at__date__gte=start).values_list("id_staff", "created_at").iterator(chunk_size=2000):
+        r = reg.get(sid)
+        if r is None:
+            continue
+        k = (timezone.localtime(ts, MOSCOW_TZ).date() - r).days // 7
+        if 0 <= k <= 5:
+            active[sid].add(k)
+    weeks = defaultdict(list)
+    for sid, r in reg.items():
+        weeks[r - timedelta(days=r.weekday())].append(sid)
+    rows = []
+    for wk in sorted(weeks)[-6:]:
+        sids = weeks[wk]
+        cells = []
+        for k in range(6):
+            eligible = [s for s in sids if reg[s] + timedelta(days=7 * k) <= today]
+            if not eligible:
+                cells.append(None)
+                continue
+            hit = sum(1 for s in eligible if k in active[s])
+            partial = any(reg[s] + timedelta(days=7 * (k + 1)) > today for s in eligible)
+            cells.append({"v": round(hit / len(eligible) * 100, 1), "n": hit, "of": len(eligible), "partial": partial})
+        rows.append({"label": wk.strftime("%d.%m"), "size": len(sids), "cells": cells})
+    return rows
+
+
+def _pulse_heatmap(today):
+    start = today - timedelta(days=27)
+    matrix = [[0] * 24 for _ in range(7)]
+    for r in (
+        Survey.objects.filter(created_at__date__gte=start).order_by()
+        .annotate(_h=ExtractHour("created_at", tzinfo=MOSCOW_TZ), _w=ExtractWeekDay("created_at", tzinfo=MOSCOW_TZ))
+        .values("_w", "_h").annotate(v=Count("pk"))
+    ):
+        matrix[(int(r["_w"]) + 5) % 7][int(r["_h"])] += r["v"]     # Django: 1 = воскресенье → индекс 6
+    flat = [(matrix[d][h], d, h) for d in range(7) for h in range(24)]
+    top = max(flat)
+    hours = [sum(matrix[d][h] for d in range(7)) for h in range(24)]
+    days = [sum(matrix[d]) for d in range(7)]
+    return {
+        "matrix": matrix,
+        "max": top[0],
+        "total": sum(days),
+        "best": {"day": WEEKDAYS_RU[top[1]], "hour": top[2], "value": top[0]} if top[0] else None,
+        "quiet_hour": min(range(24), key=lambda h: hours[h]),
+        "peak_hour": max(range(24), key=lambda h: hours[h]),
+        "best_weekday": WEEKDAYS_RU_FULL[max(range(7), key=lambda d: days[d])] if sum(days) else None,
+    }
+
+
+def _pulse_hot_free(now, today):
+    since = today - timedelta(days=13)
+    rows = list(
+        Survey.objects.filter(created_at__date__gte=since).order_by()
+        .values("id_staff").annotate(c=Count("pk"), last=Max("created_at"))
+        .filter(c__gte=HOT_FREE_MIN_GENS).order_by("-c")[:40]
+    )
+    if not rows:
+        return {"count": 0, "items": []}
+    ids = [r["id_staff"] for r in rows]
+    paid = set(Payment.objects.filter(status="completed", staff_id__in=ids).order_by().values_list("staff_id", flat=True).distinct())
+    subscribed = set(
+        Subscription.objects.filter(staff_id__in=ids, status="active", end_date__gt=now)
+        .exclude(plan_name__in=FREE_PLAN_NAMES).values_list("staff_id", flat=True)
+    )
+    users = {u.id_staff: u for u in _real_users().filter(id_staff__in=ids).exclude(username__startswith="guest_")}
+    items = []
+    for r in rows:
+        sid = r["id_staff"]
+        if sid in paid or sid in subscribed or sid not in users:
+            continue
+        u = users[sid]
+        items.append({
+            "staff_id": str(sid), "username": u.username, "email": u.email or "", "generations": r["c"],
+            "last": _local_str(r["last"], "%d.%m %H:%M"), "test_balance": u.test_balance,
+            "joined": _local_str(u.date_joined, "%d.%m.%Y"),
+        })
+    return {"count": len(items), "items": items[:6]}
+
+
+def _pulse_traffic(now):
+    d1, d2 = now - timedelta(hours=24), now - timedelta(hours=48)
+    qs24 = TrafficLog.objects.filter(created_at__gte=d1)
+    qs_prev = TrafficLog.objects.filter(created_at__gte=d2, created_at__lt=d1)
+    mobile = Q(user_agent__icontains="mobile") | Q(user_agent__icontains="android") | Q(user_agent__icontains="iphone")
+    a = qs24.aggregate(
+        human=Count("pk", filter=Q(is_bot=False)), bot=Count("pk", filter=Q(is_bot=True)),
+        people=Count("ip", distinct=True, filter=Q(is_bot=False)),
+        mobile=Count("ip", distinct=True, filter=Q(is_bot=False) & mobile),
+    )
+    p = qs_prev.aggregate(human=Count("pk", filter=Q(is_bot=False)), bot=Count("pk", filter=Q(is_bot=True)))
+    # за 7 предыдущих суток: обычный суточный объём ботов
+    week_bot = TrafficLog.objects.filter(created_at__gte=now - timedelta(days=8), created_at__lt=d1, is_bot=True).count()
+
+    hourly = defaultdict(lambda: [0, 0])
+    for r in (
+        qs24.order_by().annotate(_d=TruncDate("created_at", tzinfo=MOSCOW_TZ), _h=ExtractHour("created_at", tzinfo=MOSCOW_TZ))
+        .values("_d", "_h").annotate(h=Count("pk", filter=Q(is_bot=False)), b=Count("pk", filter=Q(is_bot=True)))
+    ):
+        hourly[(r["_d"], int(r["_h"]))] = [r["h"], r["b"]]
+    local = timezone.localtime(now, MOSCOW_TZ)
+    slots = [local - timedelta(hours=23 - i) for i in range(24)]
+    series_h = [hourly[(s.date(), s.hour)][0] for s in slots]
+    series_b = [hourly[(s.date(), s.hour)][1] for s in slots]
+    labels = [f"{s.hour:02d}:00" for s in slots]
+
+    paths = Counter()
+    for r in qs24.filter(is_bot=False).order_by().values("path").annotate(c=Count("pk")).order_by("-c")[:80]:
+        paths[_normalize_path(r["path"])] += r["c"]
+    bots = Counter()
+    for r in qs24.filter(is_bot=True).order_by().values("user_agent").annotate(c=Count("pk")).order_by("-c")[:200]:
+        bots[_bot_name(r["user_agent"])] += r["c"]
+
+    return {
+        "human": a["human"], "bot": a["bot"], "people": a["people"], "mobile": a["mobile"],
+        "bot_share": _rate(a["bot"], a["human"] + a["bot"]),
+        "human_prev": p["human"], "bot_prev": p["bot"],
+        "bot_daily_avg": round(week_bot / 7.0, 1),
+        "labels": labels, "series_human": series_h, "series_bot": series_b,
+        "top_paths": [{"path": k, "count": v} for k, v in paths.most_common(6)],
+        "top_bots": [{"name": k, "count": v} for k, v in bots.most_common(5)],
+    }
+
+
+# ---------- сигналы ---------- #
+
+LEVEL_ORDER = {"bad": 0, "warn": 1, "good": 2, "info": 3}
+RADAR_HINTS = {
+    "generations": "Проверь форму создания теста и работу AI-ключа «Генерация тестов».",
+    "registrations": "Проверь регистрацию и вход, а также откуда идёт трафик.",
+    "payments": "Проверь платёжную форму и вебхук банка: оплаты могут не доходить.",
+    "attempts": "Посмотри, открываются ли ссылки на тесты.",
+    "visitors": "Проверь, что сайт открывается и нет сбоя на стороне хостинга или DNS.",
+    "ai_errors": "Открой «API-ключи»: возможно, закончился лимит или ключ отозван.",
+}
+
+
+def _pulse_signals(ctx):
+    sig = []
+
+    def add(sid, lvl, ic, title, text, goto=None, goto_label="Открыть", score=50):
+        sig.append({"id": sid, "lvl": lvl, "ic": ic, "title": title, "text": text,
+                    "goto": goto, "goto_label": goto_label, "score": int(score)})
+
+    # --- аномалии относительно обычного для этого дня недели и времени суток ---
+    for r in ctx["radar"]:
+        if not r["ready"]:
+            continue
+        z, act, exp = r["z"], r["actual"], r["expected"]
+        when = "сегодня" if r["window"] == "today" else "вчера"
+        label = r["label"].lower()
+        score = min(99, 52 + abs(z) * 8)
+        if r["key"] == "ai_errors":
+            if z >= 3 and act >= 5:
+                add("an-ai_errors", "bad", "cpu", f"Всплеск ошибок AI: {_fmt_int(act)} {when}",
+                    f"Обычно в это время около {_fmt_int(exp)}. {RADAR_HINTS['ai_errors']}", "#sec-keys", "К ключам", score + 10)
+            elif z >= ANOMALY_Z and act >= 4:
+                add("an-ai_errors", "warn", "cpu", f"Ошибок AI больше обычного: {_fmt_int(act)} {when}",
+                    f"Обычно около {_fmt_int(exp)}. {RADAR_HINTS['ai_errors']}", "#sec-keys", "К ключам", score)
+            continue
+        if z <= -ANOMALY_Z and exp >= 6:
+            add(f"an-{r['key']}", "warn", "trend", f"{r['label']} ниже обычного: {_fmt_int(act)} {when}",
+                f"Обычно в {'это время' if r['window'] == 'today' else 'этот день'} ({r['weekday']}) около {_fmt_int(exp)}. {RADAR_HINTS[r['key']]}",
+                "#sec-audience" if r["key"] != "payments" else "#sec-money", "Открыть", score)
+        elif z >= ANOMALY_Z and act >= 5:
+            add(f"an-{r['key']}", "good", "trend", f"{r['label']} выше обычного: {_fmt_int(act)} {when}",
+                f"Обычно около {_fmt_int(exp)}. Всплеск по {label}: стоит понять, откуда он, пока он не прошёл.",
+                "#sec-audience" if r["key"] != "payments" else "#sec-money", "Открыть", score)
+
+    # --- потерянные деньги ---
+    pay = ctx["payments"]
+    stuck = pay["pending_ages"][1]["count"] + pay["pending_ages"][2]["count"]
+    stuck_sum = pay["pending_ages"][1]["amount"] + pay["pending_ages"][2]["amount"]
+    if stuck:
+        add("pay-stuck", "warn", "card", f"{stuck} {_plural(stuck, 'платёж завис', 'платежа зависли', 'платежей зависли')} в ожидании на {_fmt_rub(stuck_sum)}",
+            "Ожидают от часа до недели. Возможно, человек заплатил, а статус не обновился: проверь и выдай доступ.", "#sec-payments", "К платежам", 74)
+    if pay["failed"]["count"] >= 3:
+        rate = _rate(pay["failed"]["count"], pay["failed"]["count"] + pay["ok"]["count"] + pay["pending"]["count"])
+        add("pay-failed", "warn", "wallet", f"Не прошло {pay['failed']['count']} {_plural(pay['failed']['count'], 'платёж', 'платежа', 'платежей')} на {_fmt_rub(pay['failed']['amount'])}",
+            f"Это {rate:.0f}% попыток оплаты за период. "
+            + (f"{pay['lost_customers_count']} {_plural(pay['lost_customers_count'], 'человек так и не оплатил', 'человека так и не оплатили', 'человек так и не оплатили')}: им можно написать." if pay["lost_customers_count"] else "Все они потом оплатили."),
+            "#sec-money", "Подробнее", 70 + min(15, pay["failed"]["amount"] / 1000))
+    sr, sp = pay["success_rate"], pay["success_rate_prev"]
+    if sr is not None and sp is not None and pay["ok"]["count"] + pay["failed"]["count"] >= 8 and sr <= sp - 15:
+        add("pay-rate", "warn", "card", f"Доля успешных оплат упала до {sr:.0f}%", f"В прошлом периоде было {sp:.0f}%. Проверь платёжную форму и банк.", "#sec-payments", "К платежам", 72)
+    if pay["at_risk"]["count"]:
+        add("churn-risk", "warn", "clock",
+            f"Под риском {_fmt_rub(pay['at_risk']['amount'])}: {pay['at_risk']['count']} {_plural(pay['at_risk']['count'], 'подписка кончается', 'подписки кончаются', 'подписок кончаются')} за 7 дней",
+            "Сумма считается по последнему платежу каждого. Напиши им до окончания, список в блоке «Подписки заканчиваются».", "#churn-card", "К списку", 66)
+
+    # --- деньги: прогноз, темп, рекорд, ARPU ---
+    m = ctx["money"]
+    if m["day"] >= 5 and m["last_month_total"] > 0 and m["forecast_delta"] is not None:
+        if m["forecast_delta"] <= -15:
+            add("fc", "warn", "trend", f"Месяц закроется около {_fmt_rub(m['forecast'])}, это {abs(m['forecast_delta']):.0f}% ниже прошлого",
+                f"Накоплено {_fmt_rub(m['mtd'])} за {m['day']} {_plural(m['day'], 'день', 'дня', 'дней')}, темп {_fmt_rub(m['run_rate'])} в день. В прошлом месяце было {_fmt_rub(m['last_month_total'])}.", "#sec-money", "Прогноз", 64)
+        elif m["forecast_delta"] >= 15:
+            add("fc", "good", "trend", f"Месяц идёт на {_fmt_rub(m['forecast'])}, на {m['forecast_delta']:.0f}% выше прошлого",
+                f"Накоплено {_fmt_rub(m['mtd'])}, темп {_fmt_rub(m['run_rate'])} в день. В прошлом месяце: {_fmt_rub(m['last_month_total'])}.", "#sec-money", "Прогноз", 55)
+    if m["record"]:
+        add("record", "good", "crown", f"Рекордный день за 8 недель: {_fmt_rub(m['today'])}",
+            f"Прежний максимум за этот срок был {_fmt_rub(m['record_prev'])}.", "#sec-money", "Деньги", 60)
+
+    ar = ctx["arpu"]
+    if ar["arpu"]["delta"] is not None and ar["revenue"]["prev"] and ar["payers"]["prev"]:
+        ad, rd, pd = ar["arpu"]["delta"], ar["revenue"]["delta"] or 0, ar["payers"]["delta"] or 0
+        if ad <= -15 and pd >= 15:
+            top = max(ar["plans"], key=lambda p: p["payers"] - p["payers_prev"], default=None)
+            grew = f" Больше всего прибавил «{top['label']}»." if top and top["payers"] > top["payers_prev"] else ""
+            add("arpu", "info", "coin", f"ARPU {ad:.0f}% при росте платящих на {pd:.0f}%",
+                f"Выручка {'выросла' if rd >= 0 else 'просела'} на {abs(rd):.0f}%, но платящих стало заметно больше, а средний чек меньше: пришли недорогие тарифы.{grew}", "#sec-money", "Разложение", 58)
+        elif ad >= 20 and pd <= 5:
+            add("arpu", "good", "coin", f"Средний чек вырос на {ad:.0f}%", f"Платящих почти столько же ({ar['payers']['cur']}), но каждый платит больше: ARPU {_fmt_rub(ar['arpu']['cur'])}.", "#sec-money", "Разложение", 52)
+
+    # --- экономика генерации и скорость AI ---
+    u = ctx["unit"]
+    cpg = u["cost_per_gen"]
+    if cpg["cur"] is not None and cpg["delta"] is not None and u["generations"]["cur"] >= 10 and u["generations"]["prev"] >= 10 and cpg["delta"] >= 20:
+        top = u["models"][0] if u["models"] else None
+        add("cpg", "warn", "coin", f"Генерация подорожала на {cpg['delta']:.0f}%: ${cpg['cur']:.3f} вместо ${cpg['prev']:.3f}",
+            "Растёт расход AI на один тест. " + (f"Больше всего тратит «{top['label']}» ({top['share']:.0f}% расхода): проверь, не переключилась ли модель." if top else "Проверь модель и длину ответов."),
+            "#sec-ai", "К AI", 68)
+    if u["ai_share_of_revenue"] is not None and u["ai_share_of_revenue"] >= 40:
+        add("margin", "warn", "coin", f"AI съедает {u['ai_share_of_revenue']:.0f}% выручки", f"Выручка за период {_fmt_rub(ctx['arpu']['revenue']['cur'])}, после расходов на AI остаётся около {_fmt_rub(u['margin_rub'])}.", "#sec-ai", "К AI", 69)
+    ln, lb = u["latency"]["now"], u["latency"]["base"]
+    if ln["n"] >= 15 and lb["n"] >= 30 and lb["p95"] and ln["p95"] >= lb["p95"] * 1.5 and ln["p95"] >= 6000:
+        add("latency", "warn", "gauge", f"AI стал медленнее: 95% ответов укладываются в {ln['p95'] / 1000:.1f} с",
+            f"Неделей раньше было {lb['p95'] / 1000:.1f} с. Типичный ответ: {ln['p50'] / 1000:.1f} с. Проверь модель и нагрузку у провайдера.", "#sec-ai", "К AI", 62)
+
+    # --- продукт ---
+    act, act_p = ctx["activation"]["cur"], ctx["activation"]["prev"]
+    if act["n"] >= 15:
+        share = act["within_24h"] / act["n"] * 100
+        share_p = act_p["within_24h"] / act_p["n"] * 100 if act_p["n"] >= 15 else None
+        if share_p is not None and share <= share_p - 10:
+            add("activation", "warn", "funnel", f"Новички реже создают тест в первые сутки: {share:.0f}% вместо {share_p:.0f}%",
+                f"Из {act['n']} зарегистрированных за период тест за 24 часа создали {act['within_24h']}. Посмотри первый экран после регистрации.", "#sec-audience", "К воронке", 63)
+        elif share < 25:
+            add("activation", "info", "funnel", f"Только {share:.0f}% новичков создают тест в первые сутки",
+                f"Из {act['n']} зарегистрированных: {act['within_24h']} за 24 часа, {act['ever']} когда-либо. Основная потеря на первом шаге.", "#sec-audience", "К воронке", 50)
+    hot = ctx["hot_free"]
+    if hot["count"]:
+        add("hot", "info", "bolt", f"{hot['count']} {_plural(hot['count'], 'бесплатный пользователь активно', 'бесплатных пользователя активно', 'бесплатных пользователей активно')} генерируют тесты",
+            f"От {HOT_FREE_MIN_GENS} тестов за две недели и ни одной оплаты. Это самые тёплые кандидаты на подписку.", "#hot-card", "Список", 56)
+
+    # --- трафик и боты ---
+    t = ctx["traffic"]
+    if t["bot"] >= 200 and t["bot_daily_avg"] and t["bot"] >= t["bot_daily_avg"] * 2.5:
+        who = t["top_bots"][0]["name"] if t["top_bots"] else "боты"
+        add("bots", "info", "shield", f"Ботов вдвое больше обычного: {_fmt_int(t['bot'])} за сутки",
+            f"Обычно около {_fmt_int(t['bot_daily_avg'])}. Больше всего запросов от «{who}». На выручку не влияет, но грузит сервер.", "#traffic-card", "Трафик", 40)
+
+    sig.sort(key=lambda s: (LEVEL_ORDER[s["lvl"]], -s["score"]))
+    return sig
+
+
+# ---------- эндпоинты ---------- #
+
+def _build_pulse(now, today, period):
+    local = timezone.localtime(now, MOSCOW_TZ)
+    hour_float = local.hour + local.minute / 60.0
+    usd = _usd_rub()
+    payers_cur = Payment.objects.filter(status="completed", created_at__date__range=period.range).order_by().values("staff_id").distinct().count()
+    payers_prev = Payment.objects.filter(status="completed", created_at__date__range=period.prev_range).order_by().values("staff_id").distinct().count()
+
+    ctx = {
+        "radar": _pulse_radar(today, hour_float),
+        "payments": _pulse_payments(now, period),
+        "money": _pulse_money(now, today, period),
+        "arpu": _pulse_arpu(period, payers_cur, payers_prev),
+        "unit": _pulse_unit(now, period, usd),
+        "activation": {"cur": _activation_for(period.range), "prev": _activation_for(period.prev_range)},
+        "retention": _pulse_retention(today),
+        "heatmap": _pulse_heatmap(today),
+        "hot_free": _pulse_hot_free(now, today),
+        "traffic": _pulse_traffic(now),
+    }
+    ctx["signals"] = _pulse_signals(ctx)
+    ctx["generated_at"] = _local_str(now, "%H:%M:%S")
+    ctx["usd_rub"] = usd
+    ctx["period"] = {"key": period.key, "start": period.start.isoformat(), "end": period.end.isoformat(), "days": period.days}
+    ctx["ok"] = True
+    return ctx
+
+
+@require_GET
+@superuser_json
+def admin_dashboard_pulse_api(request):
+    now = timezone.now()
+    today = timezone.localdate()
+    period = _parse_period(request, today)
+    key = f"adm_pulse:{period.key}:{period.start}:{period.end}:{today}"
+    if request.GET.get("fresh") != "1":
+        hit = cache.get(key)
+        if hit is not None:
+            return JsonResponse(hit)
+    payload = _build_pulse(now, today, period)
+    cache.set(key, payload, PULSE_CACHE_SECONDS)
+    return JsonResponse(payload)
+
+
+@require_GET
+@superuser_json
+def admin_dashboard_events_api(request):
+    """Последние события платформы одной лентой: деньги, люди, тесты, сбои."""
+    from .models import AdEvent
+
+    now = timezone.now()
+    since = now - timedelta(hours=EVENT_WINDOW_H)
+    events = []
+
+    def add(kind, pk, ts, tone, title, text="", group="system"):
+        events.append({
+            "id": f"{kind}:{pk}", "ts": ts.isoformat(), "kind": kind, "tone": tone, "group": group,
+            "title": title, "text": text, "hm": _local_str(ts, "%H:%M:%S"), "date": _local_str(ts, "%d.%m"),
+        })
+
+    pays = list(Payment.objects.filter(created_at__gte=since).select_related("subscription").order_by("-created_at")[:14])
+    surveys = list(Survey.objects.filter(created_at__gte=since).order_by("-created_at")[:14])
+    joined = list(_real_users().filter(date_joined__gte=since).order_by("-date_joined")[:10])
+    fails = list(APIKeyUsage.objects.filter(timestamp__gte=since, success=False).select_related("api_key").order_by("-timestamp")[:8])
+    attempts = list(TestAttempt.objects.filter(created_at__gte=since).select_related("survey").order_by("-created_at")[:8])
+    ads = list(AdEvent.objects.filter(created_at__gte=since, status__in=("found", "error")).order_by("-created_at")[:8])
+
+    ids = {p.staff_id for p in pays} | {s.id_staff for s in surveys}
+    names = {u.id_staff: u for u in AuthUser.objects.filter(id_staff__in=ids)}
+
+    for p in pays:
+        who = _user_name(names.get(p.staff_id))
+        plan = _pulse_plan_label(p.subscription.plan_name) if p.subscription else "тариф"
+        if p.status == "completed":
+            add("pay", p.id, p.created_at, "good", f"Оплата {_fmt_rub(_rub(p.amount))}", f"{who}, {plan}", "money")
+        elif p.status == "failed":
+            add("pay", p.id, p.created_at, "bad", f"Платёж не прошёл, {_fmt_rub(_rub(p.amount))}", f"{who}, {plan}", "money")
+        else:
+            add("pay", p.id, p.created_at, "warn", f"Платёж ждёт, {_fmt_rub(_rub(p.amount))}", f"{who}, {plan}", "money")
+    for u in joined:
+        add("reg", u.id_staff, u.date_joined, "info", "Новый пользователь", u.username, "people")
+    for s in surveys:
+        add("gen", s.pk, s.created_at, "info", f"Тест «{(s.title or 'без названия')[:60]}»",
+            f"{_user_name(names.get(s.id_staff))}, {s.questions_count or 0} {_plural(s.questions_count or 0, 'вопрос', 'вопроса', 'вопросов')}", "people")
+    for a in attempts:
+        pct = round(a.score * 100 / a.total_questions) if a.total_questions else 0
+        add("try", a.pk, a.created_at, "info", f"Прохождение: {pct}%", (a.survey.title or "")[:70] if a.survey_id else "", "people")
+    for f in fails:
+        add("err", f.pk, f.timestamp, "bad", "Ошибка AI", f"{f.api_key.name if f.api_key_id else 'ключ'}, {f.model_name or '—'}", "system")
+    for e in ads:
+        if e.status == "found":
+            add("ad", e.pk, e.created_at, "good", f"Реклама получена +{float(e.show_price or 0):.3f} ₽", "гость" if e.is_guest else "пользователь", "money")
+        else:
+            add("ad", e.pk, e.created_at, "warn", "Реклама не пришла", e.error_code or "ошибка запроса", "system")
+
+    events.sort(key=lambda x: x["ts"], reverse=True)
+    return JsonResponse({"ok": True, "now": now.isoformat(), "events": events[:EVENT_LIMIT]})
+
+
+
+# --------------------------------------------------------------------------- #
+#  Живая карта: кто и где сейчас на сайте (по TrafficLog за последние минуты)
+# --------------------------------------------------------------------------- #
+
+JOURNEY_WINDOW_MIN = 15
+JOURNEY_ACTIVE_SEC = 90
+JOURNEY_ROW_LIMIT = 4000
+JOURNEY_STAGES = [
+    {"key": "home", "label": "Главная"},
+    {"key": "auth", "label": "Вход"},
+    {"key": "create", "label": "Создание"},
+    {"key": "builder", "label": "Конструктор"},
+    {"key": "take", "label": "Прохождение"},
+    {"key": "results", "label": "Результаты"},
+    {"key": "money", "label": "Оплата"},
+    {"key": "other", "label": "Прочее"},
+]
+
+
+def _stage_of(path):
+    p = (path or "").lower()
+    if any(w in p for w in ("оплат", "платеж", "платёж", "тариф", "payment", "pricing", "premium", "подписк")):
+        return "money"
+    if any(w in p for w in ("регистр", "логин", "вход", "auth", "login", "register", "пароль")):
+        return "auth"
+    if any(w in p for w in ("результат", "дашборд", "result")):
+        return "results"
+    if any(w in p for w in ("пройти", "прохожд")):
+        return "take"
+    if any(w in p for w in ("конструктор", "предпросмотр", "редактор", "тест |")):
+        return "builder"
+    if any(w in p for w in ("создать", "создание", "генерац", "create")):
+        return "create"
+    if any(w in p for w in ("главн", "home", "лендинг", "для преподавателей", "для учеников", "нейросеть")) or p in ("/", ""):
+        return "home"
+    return "other"
+
+
+def _device_of(ua):
+    u = (ua or "").lower()
+    return "mobile" if any(w in u for w in ("mobile", "android", "iphone", "ipad")) else "desktop"
+
+
+def _mask_ip(ip):
+    parts = str(ip).split(".")
+    if len(parts) == 4:
+        return f"{parts[0]}.{parts[1]}.*.*"
+    return str(ip)[:9] + "…"
+
+
+@require_GET
+@superuser_json
+def admin_dashboard_journey_api(request):
+    now = timezone.now()
+    since = now - timedelta(minutes=JOURNEY_WINDOW_MIN)
+    rows = list(
+        TrafficLog.objects.filter(created_at__gte=since, is_bot=False)
+        .order_by("-created_at")
+        .values_list("ip", "path", "user_agent", "created_at")[:JOURNEY_ROW_LIMIT]
+    )
+    bots_5m = TrafficLog.objects.filter(created_at__gte=now - timedelta(minutes=5), is_bot=True).count()
+
+    people = {}
+    for ip, path, ua, ts in rows:  # от новых к старым
+        rec = people.get(ip)
+        stage = _stage_of(path)
+        if rec is None:
+            rec = people[ip] = {
+                "ip": ip, "stage": stage, "path": path, "last": ts, "first": ts,
+                "hits": 0, "device": _device_of(ua), "trail": [],
+            }
+        rec["hits"] += 1
+        rec["first"] = ts
+        if not rec["trail"] or rec["trail"][-1] != stage:
+            rec["trail"].append(stage)
+
+    # опознаём: зарегистрированный пользователь или гостевой профиль
+    names = {}
+    try:
+        from .models import UserIPHistory
+
+        for h in UserIPHistory.objects.filter(ip_address__in=list(people)).select_related("user").order_by("last_seen"):
+            if h.user and not h.user.username.startswith("guest_") and len(h.user.username) < 40:
+                names[h.ip_address] = h.user.username
+    except Exception:
+        pass
+    guests = set()
+    try:
+        guests = set(
+            AuthUser.objects.filter(hash_user_id__in=list(people), username__startswith="guest_")
+            .values_list("hash_user_id", flat=True)
+        )
+    except Exception:
+        pass
+
+    label_of = {s["key"]: s["label"] for s in JOURNEY_STAGES}
+    items = []
+    for rec in people.values():
+        age = max(0, int((now - rec["last"]).total_seconds()))
+        kind = "user" if rec["ip"] in names else "guest" if rec["ip"] in guests else "visitor"
+        items.append({
+            "id": rec["ip"].replace(".", "-").replace(":", "-"),
+            "ip": _mask_ip(rec["ip"]),
+            "kind": kind,
+            "name": names.get(rec["ip"]) or "",
+            "stage": rec["stage"],
+            "page": rec["path"],
+            "age_sec": age,
+            "active": age <= JOURNEY_ACTIVE_SEC,
+            "hits": rec["hits"],
+            "device": rec["device"],
+            "minutes": max(1, int((rec["last"] - rec["first"]).total_seconds() // 60) + 1),
+            "trail": [label_of.get(t, t) for t in reversed(rec["trail"])][-6:],
+        })
+    items.sort(key=lambda i: i["age_sec"])
+
+    by_stage = {s["key"]: 0 for s in JOURNEY_STAGES}
+    for i in items:
+        if i["active"]:
+            by_stage[i["stage"]] += 1
+    return JsonResponse({
+        "ok": True,
+        "now": now.isoformat(),
+        "window_min": JOURNEY_WINDOW_MIN,
+        "active_sec": JOURNEY_ACTIVE_SEC,
+        "stages": JOURNEY_STAGES,
+        "items": items[:120],
+        "total": len(items),
+        "active": sum(1 for i in items if i["active"]),
+        "by_stage": by_stage,
+        "mobile": sum(1 for i in items if i["device"] == "mobile"),
+        "bots_5m": bots_5m,
+    })
+
+
+# --------------------------------------------------------------------------- #
+#  Досье пользователя (открывается кликом по платежу)
+# --------------------------------------------------------------------------- #
+
+@require_GET
+@superuser_json
+def admin_dashboard_user_api(request):
+    raw = (request.GET.get("staff_id") or "").strip()
+    try:
+        staff_id = uuid.UUID(raw)
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "Неверный идентификатор пользователя."}, status=400)
+
+    now = timezone.now()
+    user = AuthUser.objects.filter(id_staff=staff_id).first()
+
+    pays = list(Payment.objects.filter(staff_id=staff_id).select_related("subscription").order_by("-created_at")[:60])
+    pay_items = []
+    ok_sum = ok_n = fail_n = pend_n = 0
+    for p in pays:
+        sub = p.subscription
+        if p.status == "completed":
+            ok_sum += p.amount or 0
+            ok_n += 1
+        elif p.status == "failed":
+            fail_n += 1
+        else:
+            pend_n += 1
+        pay_items.append({
+            "id": p.id,
+            "order_id": p.order_id,
+            "payment_id": p.payment_id,
+            "amount": _rub(p.amount),
+            "status": p.status,
+            "created_at": _local_str(p.created_at, "%d.%m.%Y %H:%M:%S"),
+            "plan_label": _pulse_plan_label(sub.plan_name if sub else ""),
+        })
+
+    sub = Subscription.objects.filter(staff_id=staff_id, status="active", end_date__gt=now).order_by("-end_date").first()
+    last_sub = sub or Subscription.objects.filter(staff_id=staff_id).order_by("-end_date").first()
+
+    surveys_qs = Survey.objects.filter(id_staff=staff_id)
+    surveys = list(surveys_qs.order_by("-created_at").annotate(attempts_n=Count("attempts"))[:6])
+    gens_total = surveys_qs.count()
+    attempts_total = TestAttempt.objects.filter(survey__id_staff=staff_id).count()
+    first_gen = surveys_qs.order_by("created_at").values_list("created_at", flat=True).first()
+    gens_30 = surveys_qs.filter(created_at__gte=now - timedelta(days=30)).count()
+
+    ips = []
+    try:
+        from .models import UserIPHistory
+
+        if user:
+            for h in UserIPHistory.objects.filter(user=user).order_by("-last_seen")[:5]:
+                ips.append({
+                    "ip": h.ip_address, "last": _local_str(h.last_seen), "hits": h.hits,
+                    "device": _device_of(h.user_agent),
+                })
+    except Exception:
+        pass
+
+    username = user.username if user else ""
+    return JsonResponse({
+        "ok": True,
+        "user": {
+            "staff_id": str(staff_id),
+            "exists": user is not None,
+            "username": username if len(username) < 40 else "Гость",
+            "is_guest": username.startswith("guest_") or len(username) >= 40,
+            "email": (user.email if user else "") or "",
+            "phone": (getattr(user, "phone", "") if user else "") or "",
+            "joined": _local_str(user.date_joined) if user else None,
+            "last_login": _local_str(user.last_login) if user and user.last_login else None,
+            "test_balance": user.test_balance if user else 0,
+        },
+        "subscription": {
+            "active": bool(sub),
+            "plan": last_sub.get_human_plan() if last_sub else "",
+            "end": _local_str(last_sub.end_date, "%d.%m.%Y") if last_sub and last_sub.end_date else None,
+        },
+        "money": {
+            "paid": _rub(ok_sum), "paid_n": ok_n, "failed_n": fail_n, "pending_n": pend_n,
+            "first_payment": pay_items[-1]["created_at"] if pay_items else None,
+        },
+        "payments": pay_items,
+        "product": {
+            "generations": gens_total, "generations_30d": gens_30, "attempts": attempts_total,
+            "first_generation": _local_str(first_gen, "%d.%m.%Y") if first_gen else None,
+            "surveys": [
+                {
+                    "title": sv.title, "survey_id": str(sv.survey_id), "attempts": sv.attempts_n,
+                    "views": sv.view_count, "created": _local_str(sv.created_at, "%d.%m %H:%M"),
+                }
+                for sv in surveys
+            ],
+        },
+        "ips": ips,
     })

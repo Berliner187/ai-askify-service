@@ -1,0 +1,13 @@
+{
+  "name": "Борт · Летучка",
+  "short_name": "Борт",
+  "start_url": "/tracker/",
+  "scope": "/tracker/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0E0E13",
+  "theme_color": "#0E0E13",
+  "icons": [
+    {"src": "/static/img/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any"}
+  ]
+}

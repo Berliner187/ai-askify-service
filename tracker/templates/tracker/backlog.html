@@ -1,0 +1,19 @@
+{% extends base_template %}
+{% block title %}Бэклог{% endblock %}
+{% block content %}
+<div data-ctx data-plan="{{ plan_key }}" data-quick-label="Записать в бэклог"></div>
+<header class="head">
+  <div class="title"><h1>Бэклог</h1><span class="sub">{% if total %}{{ total }} на потом{% else %}Пока пусто{% endif %}</span></div>
+</header>
+<div class="backlog">
+  {% include "tracker/partials/quick.html" with cls="quick--page" placeholder="Что пришло в голову?" %}
+  <p class="hint">Пиши и жми Enter — задача сохранится без вопросов. Чтобы сразу привязать: «починить вход #летучка/seo» (метка — начало названия проекта и направления).</p>
+
+  {% for project, tasks in groups %}
+  <section class="group">
+    <h2 class="lbl">{% if project %}{{ project.emoji }} {{ project.name }}{% else %}Без проекта{% endif %} <b>{{ tasks|length }}</b></h2>
+    <div class="stack">{% include "tracker/partials/stack.html" with tasks=tasks show_project=False mv="back" %}</div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
